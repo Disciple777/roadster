@@ -43,6 +43,7 @@ In `js/car.js`:
   the id is in localStorage `rt_unlockedCars`.
 - **Ctrl+Shift+U** anywhere in the game toggles "unlock all" and shows a toast. Pressing it again locks them back, and if
   you were driving a locked car you are put back in THRUSTER.
+- **On a phone:** open GARAGE and tap the "GARAGE" heading 7 times within 3 seconds. It does the same toggle (full game only).
 - On load, a saved car that is no longer in the Garage or is locked falls back to THRUSTER.
 
 ### Unlock goals

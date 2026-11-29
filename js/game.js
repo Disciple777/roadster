@@ -360,10 +360,20 @@
       click('btn-full', () => this.fullscreen());
       click('rot-ok', () => $('rotate').classList.add('dismissed'));
       click('kh-go', () => this.closeKeyHelp());
-      // tester shortcut: Ctrl+Shift+U unlocks every Garage car (press again to lock them back)
+      // tester shortcut: Ctrl+Shift+U unlocks every Garage car (press again to lock them back).
+      // On a phone: tap the GARAGE heading 7 times within 3 seconds.
       window.addEventListener('keydown', (e) => {
         if (!(e.ctrlKey && e.shiftKey && e.code === 'KeyU')) return;
         e.preventDefault();
+        toggleUnlockAll();
+      });
+      let taps = [];
+      document.querySelector('#garage h2').addEventListener('pointerdown', () => {
+        const now = performance.now();
+        taps = taps.filter((t) => now - t < 3000); taps.push(now);
+        if (taps.length >= 7) { taps = []; toggleUnlockAll(); }
+      });
+      const toggleUnlockAll = () => {
         if (!G.isFull()) { this.toast('UNLOCK-ALL NEEDS THE FULL GAME'); return; }
         const on = !G.store.get('unlockAll', false);
         G.store.set('unlockAll', on);
@@ -375,7 +385,7 @@
         }
         if (this.garageRefresh) this.garageRefresh();
         this.toast(on ? 'ALL CARS UNLOCKED' : 'CARS LOCKED AGAIN');
-      });
+      };
       window.addEventListener('keydown', (e) => { if (this.introHold && (e.code === 'Enter' || e.code === 'NumpadEnter') && this.state === 'countdown') { e.preventDefault(); this.closeKeyHelp(); } });
 
       // track pickers: built from G.TRACKS, so a new circuit shows up everywhere on its own (a grid that wraps)
