@@ -197,12 +197,17 @@
 
   // the key from a password link (#reset=…), kept until a password is chosen
   let resetKey = '';
+  // open the panel once the menu is up: while the game loads, going to the menu would close it again
+  const openWhenReady = (game) => {
+    if (game.state !== 'menu') { setTimeout(() => openWhenReady(game), 100); return; }
+    game.showPanel('acct'); G.drawAcct();
+  };
   const takeReset = (game) => {
     const m = /^#reset=([a-f0-9]{64})$/.exec(location.hash);
     if (!m) return;
     resetKey = m[1];
     history.replaceState(null, '', location.pathname + location.search);
-    game.showPanel('acct'); status(''); G.drawAcct();
+    status(''); openWhenReady(game);
   };
 
   const form = () => [$('acct-email').value.trim(), $('acct-pw').value];
@@ -285,7 +290,7 @@
     const qs = new URLSearchParams(location.search);
     if (qs.has('paid')) {
       history.replaceState(null, '', location.pathname);
-      if (qs.get('paid') === '1') { game.showPanel('acct'); G.drawAcct(); G.waitForPayment(); }
+      if (qs.get('paid') === '1') { openWhenReady(game); G.waitForPayment(); }
     } else G.acct.refresh();
     takeReset(game);
     G.drawAcct();
