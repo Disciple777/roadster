@@ -35,7 +35,10 @@ Forgotten password, or an activated account that never had one:
 - **FORGOT PASSWORD** in the FULL GAME panel (`pw_forgot`) emails a link, `…/roadster/#reset=<key>`. It works once, for one
   hour, at most 3 an hour per account. The game opens on a "choose a new password" box (`pw_choose`), which signs out every
   other device and signs this one in. Only the key's sha256 is stored (`rdstr_resets`).
-- The email goes out through PHP `mail()` as noreply@guatermelon.com (`rd_mail` in `api/lib.php`). The sandbox sends no email.
+- The email goes out over SMTP (`rd_mail` in `api/lib.php`) from the mailbox in `SMTP_USER` / `SMTP_PASS` in `.env.deploy`
+  (`SMTP_HOST` defaults to `smtp.hostinger.com`, `SMTP_PORT` to 465). Push it with `node tools/push-config.mjs --yes`.
+  PHP's `mail()` does not work here: it reports success and Gmail never delivers it.
+  Without a mailbox, `pw_forgot` says so and points to CREATE ACCOUNT or a password link. The sandbox sends no email.
 - **admin.html → Password link** makes the same link, good for 2 days, for Oscar to send by chat when the email doesn't arrive.
   **New password** still sets a random one.
 

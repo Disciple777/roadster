@@ -163,11 +163,39 @@ function rd_install(PDO $pdo): void {
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
 }
 
-/** A plain-text email from the game. False when the server refuses to send it. */
+/** Can the game send email? Only through a real mailbox (SMTP_* in .env.deploy): PHP's mail() says yes and Gmail drops it. */
+function rd_mail_ready(): bool {
+    $c = rd_config();
+    return ($c['smtp_host'] ?? '') !== '' && ($c['smtp_user'] ?? '') !== '' && ($c['smtp_pass'] ?? '') !== '';
+}
+
+/** Send a plain-text email over SMTP with TLS. True only when the mail server accepted it. */
 function rd_mail(string $to, string $subject, string $text): bool {
-    $from = 'noreply@guatermelon.com';
-    $head = ['From' => 'Roadster Thruster <' . $from . '>', 'MIME-Version' => '1.0', 'Content-Type' => 'text/plain; charset=utf-8'];
-    return function_exists('mail') && @mail($to, $subject, $text, $head, '-f' . $from);
+    if (!rd_mail_ready()) return false;
+    $c = rd_config();
+    $from = $c['smtp_user'];
+    $s = @stream_socket_client('ssl://' . $c['smtp_host'] . ':' . (int) ($c['smtp_port'] ?? 465), $no, $err, 10);
+    if (!$s) { error_log("roadster mail: no connection ($no)"); return false; }
+    stream_set_timeout($s, 10);
+    // one command, and whether the answer starts with the code we need (answers can take several lines)
+    $say = function (?string $cmd, string $want) use ($s): bool {
+        if ($cmd !== null) fwrite($s, $cmd . "\r\n");
+        do { $l = fgets($s, 1000); } while ($l !== false && isset($l[3]) && $l[3] === '-');
+        if ($l !== false && strncmp($l, $want, 3) === 0) return true;
+        error_log('roadster mail: wanted ' . $want . ', got ' . substr((string) $l, 0, 3));
+        return false;
+    };
+    $head = 'Date: ' . date('r') . "\r\nFrom: Roadster Thruster <$from>\r\nTo: <$to>\r\nSubject: $subject\r\n"
+          . 'Message-ID: <' . bin2hex(random_bytes(12)) . '@guatermelon.com>' . "\r\n"
+          . "MIME-Version: 1.0\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: 8bit\r\n\r\n";
+    $body = preg_replace('/^\./m', '..', str_replace("\n", "\r\n", $text)); // a line starting with a dot would end the message
+    $ok = $say(null, '220') && $say('EHLO guatermelon.com', '250') && $say('AUTH LOGIN', '334')
+        && $say(base64_encode($c['smtp_user']), '334') && $say(base64_encode($c['smtp_pass']), '235')
+        && $say("MAIL FROM:<$from>", '250') && $say("RCPT TO:<$to>", '250') && $say('DATA', '354')
+        && $say($head . $body . "\r\n.", '250');
+    @fwrite($s, "QUIT\r\n");
+    fclose($s);
+    return $ok;
 }
 
 /** Race control: the passkey must hash (with the server's salt) to admin_sha from config.php. */

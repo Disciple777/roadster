@@ -134,6 +134,9 @@ function pw_forgot(): void {
     $email = rd_email(rd_in('email', ''));
     $a = find_account($email);
     if (!$a) { usleep(700000); rd_fail(404, 'not_found', 'There is no account with that email.'); }
+    if (empty($_GET['sandbox']) && !rd_mail_ready()) rd_fail(503, 'mail_off', $a['pass_hash'] === ''
+        ? 'This account has no password yet: type one above and tap CREATE ACCOUNT.'
+        : 'We can\'t send emails right now. Ask Oscar for a password link.');
     $p = rd_prefix();
     $st = rd_db()->prepare("SELECT COUNT(*) FROM {$p}resets WHERE account_id = ? AND created_at > ?");
     $st->execute([$a['id'], time() - 3600]);
