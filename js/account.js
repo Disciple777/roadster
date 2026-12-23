@@ -4,12 +4,17 @@
 (function () {
   G.FULL_PRICE = '4.99'; // keep in step with SHOP_PRICE in api/shop.php
   // the free web demo (keep in step with FREE_TRACKS in api/index.php)
-  G.FREE = { tracks: ['city', 'highway', 'canyon'], chalLevels: 5 };
+  G.FREE = { tracks: ['city', 'highway', 'canyon', 'atitlan'], chalLevels: 5 };
 
   const get = () => G.store.get('acct', null);
   const put = (a) => { G.store.set('acct', a); G.acctChanged(); };
   G.account = () => get();
-  G.isFull = () => { const a = get(); return !!(a && a.full); };
+  G.ownsFull = () => { const a = get(); return !!(a && a.full); };
+  // TESTER MODE: 10 taps on the menu's title unlock the full game in this browser only, no account needed (10 more turn
+  // it off). Nothing is granted on the server: the full-game leaderboards still ask for an account that owns the game.
+  G.isTester = () => G.store.get('tester', false) === true;
+  G.setTester = (on) => { G.store.set('tester', !!on); G.acctChanged(); G.drawAcct(); };
+  G.isFull = () => G.ownsFull() || G.isTester();
   G.trackOpen = (id) => G.isFull() || G.FREE.tracks.includes(id);
   G.acctToken = () => (get() || {}).token || '';
   // listeners (game.js) re-draw locks when the account changes
@@ -37,12 +42,15 @@
       if (!t) return Promise.resolve(null);
       return G.api.account('me', { token: t }).then(keep).catch((e) => { if (/signed out/i.test(e.message)) put(null); return get(); });
     },
+    // forgotten (or never chosen) password: the server mails a link that opens the game at #reset=<key>
+    forgot: (email) => G.api.account('pw_forgot', { email }),
+    choose: (reset, password) => G.api.account('pw_choose', { reset, password }).then(keep),
     buy: () => G.api.account('buy', { token: G.acctToken() }).then((r) => r.url),
   };
 
   // ---------------- cloud save: settings, unlocked cars, records and courses follow the account ----------------
   // Every rt_ key in localStorage travels except these (the account itself, this browser's anonymous id, scratch state).
-  const LOCAL_ONLY = ['acct', 'driverId', 'edClip', 'syncRev', 'syncDirty'];
+  const LOCAL_ONLY = ['acct', 'tester', 'driverId', 'edClip', 'syncRev', 'syncDirty'];
   const synced = (k) => !LOCAL_ONLY.includes(k);
   const raw = { // localStorage without the change hook below
     get: (k) => { try { const v = localStorage.getItem('rt_' + k); return v == null ? undefined : JSON.parse(v); } catch (e) { return undefined; } },
@@ -142,11 +150,13 @@
   const status = (t, bad) => { const el = $('acct-status'); if (el) { el.textContent = t || ''; el.classList.toggle('bad', !!bad); } };
 
   G.drawAcct = () => {
-    const a = get(), full = G.isFull();
+    const a = get(), full = G.ownsFull(), tester = !full && G.isTester();
     const out = $('acct-out'), inn = $('acct-in');
     if (!out) return;
-    out.classList.toggle('hidden', !!a);
-    inn.classList.toggle('hidden', !a);
+    $('acct-new').classList.toggle('hidden', !resetKey);
+    $('acct').classList.toggle('resetting', !!resetKey); // only the password box, no sales text above it
+    out.classList.toggle('hidden', !!a || !!resetKey);
+    inn.classList.toggle('hidden', !a || !!resetKey);
     if (a) {
       $('acct-who').innerHTML = `Signed in as <b>${esc(a.email)}</b>`;
       $('acct-owned').classList.toggle('hidden', !full);
@@ -157,7 +167,8 @@
     document.body.classList.toggle('is-full', full);
     const m = $('btn-getfull');
     if (m) m.innerHTML = full ? `<span class="s1">&#10003; FULL GAME</span><span class="s2">${esc((a && a.email) || '')}</span>`
-      : `<span class="s1">&#9733; GET THE FULL GAME · $${G.FULL_PRICE}</span><span class="s2">Every track, car and mode. Helps fund online multiplayer</span>`;
+      : tester ? '<span class="s1">&#9733; TESTER MODE · FULL GAME ON</span><span class="s2">Tap the title 10 times to turn it off</span>'
+      : `<span class="s1">&#9733; GET THE FULL GAME · $${G.FULL_PRICE}</span><span class="s2">Every track, car and level. Helps fund online multiplayer</span>`;
     const inst = $('acct-install');
     if (inst) inst.classList.toggle('hidden', full || !G.canInstall());
     const getBox = $('acct-get');
@@ -183,6 +194,16 @@
   if (G.isApp() && !matchMedia('(display-mode: fullscreen)').matches && window.outerWidth < screen.availWidth * 0.75) {
     try { window.moveTo(screen.availLeft || 0, screen.availTop || 0); window.resizeTo(screen.availWidth, screen.availHeight); } catch (e) { /* not allowed here */ }
   }
+
+  // the key from a password link (#reset=…), kept until a password is chosen
+  let resetKey = '';
+  const takeReset = (game) => {
+    const m = /^#reset=([a-f0-9]{64})$/.exec(location.hash);
+    if (!m) return;
+    resetKey = m[1];
+    history.replaceState(null, '', location.pathname + location.search);
+    game.showPanel('acct'); status(''); G.drawAcct();
+  };
 
   const form = () => [$('acct-email').value.trim(), $('acct-pw').value];
   const go = async (fn, okMsg) => {
@@ -216,6 +237,26 @@
     click('btn-getfull', () => { G.drawAcct(); status(''); game.showPanel('acct'); });
     click('acct-login', () => go(() => G.acct.login(...form()), 'Signed in.'));
     click('acct-signup', () => go(() => G.acct.signup(...form()), 'Account created.'));
+    click('acct-forgot', () => go(async () => {
+      const email = $('acct-email').value.trim();
+      if (!email) throw new Error('Type your email above first.');
+      await G.acct.forgot(email);
+    }, 'We emailed you a link to choose a password. It works for one hour. Not there? Look in spam.'));
+    click('acct-newgo', () => go(async () => { await G.acct.choose(resetKey, $('acct-newpw').value); resetKey = ''; $('acct-newpw').value = ''; }, 'Password saved. You are signed in.'));
+    click('acct-newno', () => { resetKey = ''; status(''); G.drawAcct(); });
+    $('acct-newpw').addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') $('acct-newgo').click(); });
+    window.addEventListener('hashchange', () => takeReset(game)); // the link opened in a tab that already has the game
+    let taps = [];
+    document.querySelector('#menu .logo').addEventListener('pointerdown', () => {
+      const now = performance.now();
+      taps = taps.filter((t) => now - t < 5000); taps.push(now);
+      if (taps.length < 10) return;
+      taps = [];
+      if (G.ownsFull()) { game.toast('THIS ACCOUNT ALREADY HAS THE FULL GAME'); return; }
+      const on = !G.isTester();
+      game.toast(on ? 'TESTER MODE: FULL GAME UNLOCKED' : 'TESTER MODE OFF', 2200);
+      G.setTester(on);
+    });
     // typing an email must not drive the car or toggle fullscreen
     for (const id of ['acct-email', 'acct-pw']) $(id).addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter' && id === 'acct-pw') $('acct-login').click(); });
     click('acct-logout', () => go(() => G.acct.logout(), 'Signed out.'));
@@ -234,18 +275,19 @@
     let reloadWanted = false;
     G.onCloudLoad = () => { reloadWanted = true; };
     setInterval(() => {
-      if (!reloadWanted || game.state !== 'menu') return;
+      if (!reloadWanted || game.state !== 'menu' || game.net) return; // never out of a multiplayer lobby
       try { sessionStorage.setItem('rt-cloud', '1'); } catch (e) { /* ok */ }
       location.reload();
     }, 800);
     try { if (sessionStorage.getItem('rt-cloud')) { sessionStorage.removeItem('rt-cloud'); setTimeout(() => game.toast && game.toast('SAVE LOADED FROM YOUR ACCOUNT'), 1200); } } catch (e) { /* ok */ }
-    window.addEventListener('focus', () => { if (G.acctToken() && !G.isFull()) G.acct.refresh(); });
+    window.addEventListener('focus', () => { if (G.acctToken() && !G.ownsFull()) G.acct.refresh(); });
 
     const qs = new URLSearchParams(location.search);
     if (qs.has('paid')) {
       history.replaceState(null, '', location.pathname);
       if (qs.get('paid') === '1') { game.showPanel('acct'); G.drawAcct(); G.waitForPayment(); }
     } else G.acct.refresh();
+    takeReset(game);
     G.drawAcct();
   };
 })();

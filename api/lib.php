@@ -131,6 +131,14 @@ function rd_install(PDO $pdo): void {
         last_at INT UNSIGNED NOT NULL,
         KEY idx_acct (account_id)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+    // password links (forgotten password): only the key's hash is kept; good for one hour, used once
+    $pdo->exec("CREATE TABLE IF NOT EXISTS {$p}resets (
+        key_hash CHAR(64) NOT NULL PRIMARY KEY,
+        account_id INT UNSIGNED NOT NULL,
+        created_at INT UNSIGNED NOT NULL,
+        expires_at INT UNSIGNED NOT NULL,
+        KEY idx_acct (account_id)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
     // every PayPal notification, verified or not, and what was done with it
     $pdo->exec("CREATE TABLE IF NOT EXISTS {$p}payments (
         id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
@@ -153,6 +161,13 @@ function rd_install(PDO $pdo): void {
         data MEDIUMTEXT NOT NULL,
         updated_at INT UNSIGNED NOT NULL
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+}
+
+/** A plain-text email from the game. False when the server refuses to send it. */
+function rd_mail(string $to, string $subject, string $text): bool {
+    $from = 'noreply@guatermelon.com';
+    $head = ['From' => 'Roadster Thruster <' . $from . '>', 'MIME-Version' => '1.0', 'Content-Type' => 'text/plain; charset=utf-8'];
+    return function_exists('mail') && @mail($to, $subject, $text, $head, '-f' . $from);
 }
 
 /** Race control: the passkey must hash (with the server's salt) to admin_sha from config.php. */

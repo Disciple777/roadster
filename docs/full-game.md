@@ -6,10 +6,10 @@ Sales help fund real online multiplayer.
 ## Free demo vs full
 | | Free web demo | Full game |
 |---|---|---|
-| Tracks | City, Highway, Canyon | all 8 |
+| Tracks | City, Highway, Canyon, Lake Atitlán | all 8 |
 | Stunt Challenge | Act I (levels 1–5); the ranked run stops after level 5 | all 15 levels |
-| Obstacle Course | on the 3 free tracks | every track |
-| Modes | race, course, challenge | + World Tour, Multiplayer, Course Editor |
+| Obstacle Course | on City, Highway and Canyon | every track that has one |
+| Modes | race, course, challenge, multiplayer | + World Tour, Course Editor |
 | Cars | `G.START_CARS` | all of them, each with its own unlock goal |
 
 Client: `G.FREE`, `G.isFull()` and `G.trackOpen()` are in `js/account.js`. Game locks (`.full-lock`, `needFull()`, `wireFull()`) are in `js/game.js`.
@@ -17,11 +17,27 @@ Client: `G.FREE`, `G.isFull()` and `G.trackOpen()` are in `js/account.js`. Game 
 Server: `submit` refuses tour runs and any track outside `FREE_TRACKS` unless the token belongs to a full account.
 The client locks can be tampered with, but the full-game leaderboards can't.
 
+Multiplayer: a free player hosts on the free tracks, but can join a room on any track. They get the host's circuit for as
+long as they are in that room (`mpGuest` / `mpUnguest()` in `js/game.js`).
+
+## Tester mode (phone or computer)
+Tap the **ROADSTER THRUSTER title** in the menu **10 times within 5 seconds**: the full game is on in that browser, with no
+account. 10 more taps turn it off. It is `rt_tester` in localStorage, it never syncs, and nothing is granted on the server,
+so runs on the full-game leaderboards are not saved. Cars keep their own goals: tap the GARAGE heading 7 times to unlock them all.
+Anybody who learns the gesture can use it. To take it away, make `G.isTester` in `js/account.js` return false.
+
 ## Accounts
 Accounts are email + password (`password_hash`). The server keeps only the sha256 of each session token.
 API actions are `signup`, `login`, `logout`, `me` and `buy` (always POST). An activation on an email nobody has signed up with
 creates an *unclaimed* account, and the first sign-up with that email claims it.
-There is no email reset: a forgotten password gets a new one from admin.html ("New password"), which Oscar sends to the player.
+
+Forgotten password, or an activated account that never had one:
+- **FORGOT PASSWORD** in the FULL GAME panel (`pw_forgot`) emails a link, `…/roadster/#reset=<key>`. It works once, for one
+  hour, at most 3 an hour per account. The game opens on a "choose a new password" box (`pw_choose`), which signs out every
+  other device and signs this one in. Only the key's sha256 is stored (`rdstr_resets`).
+- The email goes out through PHP `mail()` as noreply@guatermelon.com (`rd_mail` in `api/lib.php`). The sandbox sends no email.
+- **admin.html → Password link** makes the same link, good for 2 days, for Oscar to send by chat when the email doesn't arrive.
+  **New password** still sets a random one.
 
 ## PayPal
 - `buy` returns a PayPal `_xclick` URL (item RT-FULL, custom `rt<account id>`) and opens it in a new tab.

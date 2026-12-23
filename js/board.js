@@ -49,6 +49,8 @@
     }
     return miss;
   };
+  // why a run was not saved, in words
+  G.boardError = (e) => (/full game/i.test((e && e.message) || '') ? 'This leaderboard is for full-game accounts: this run was not saved.' : 'Leaderboard offline: this run was not saved.');
   G.api = {
     top: (track, mode) => call({ a: 'top', track, mode, id }),
     // the full-game boards (every track but the demo's, and the World Tour) need a full-game account's token

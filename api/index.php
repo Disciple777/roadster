@@ -15,8 +15,9 @@
  *
  * FULL GAME (api/shop.php): accounts, the PayPal purchase and its IPN, and the license admin.
  *   POST {a:"signup" | "login", email, password} → {token, account}    POST {a:"me" | "logout" | "buy", token}
+ *   POST {a:"pw_forgot", email} mails a password link    POST {a:"pw_choose", reset, password} → {token, account}
  *   POST ?a=ipn                                   PayPal Instant Payment Notification (form-encoded)
- *   POST {a:"lic_list" | "lic_grant" | "lic_revoke" | "pw_reset" | "pay_list", key, ...}   license admin (passkey)
+ *   POST {a:"lic_list" | "lic_grant" | "lic_revoke" | "pw_reset" | "pw_link" | "pay_list", key, ...}   license admin (passkey)
  * Runs on the full-game tracks (FREE_TRACKS lists the rest) and World Tours only rank with a full-game token.
  *
  * Only official runs count: a 2-lap street race in heavy traffic against 7 pro rivals, or 1 lap of the
@@ -37,7 +38,7 @@ const COURSES = ['street'];
 const OFFICIAL_LAPS = ['race' => 2, 'course' => 1, 'chal' => 15]; // chal: levels in the run (see CHAL_LAPS)
 const CHAL_LAPS = ['stunt' => 5, 'stunt15' => 15, 'stunt1' => 5, 'stunt2' => 5, 'stunt3' => 5]; // levels per stunt challenge run
 const OFFICIAL_RACE = ['traffic' => 'heavy', 'rivals' => 7, 'difficulty' => 'pro'];
-const FREE_TRACKS = ['city', 'highway', 'canyon', 'stunt', 'stunt15', 'stunt1']; // the web demo; every other track needs the full game (keep in step with G.FREE in js/account.js)
+const FREE_TRACKS = ['city', 'highway', 'canyon', 'atitlan', 'stunt', 'stunt15', 'stunt1']; // the web demo; every other track needs the full game (keep in step with G.FREE in js/account.js)
 const TOP_N = 20;
 const LEVEL_MAX_ITEMS = 600;
 const LEVEL_MAX_JSON = 200000;

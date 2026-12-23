@@ -21,8 +21,9 @@ Full workflow and specs: **[docs/cars.md](docs/cars.md)**. In short:
 
 ## Full game ($4.99, one-time)
 Full details: **[docs/full-game.md](docs/full-game.md)**. In short:
-- The free web demo has only the CITY, HIGHWAY and CANYON tracks, Stunt Challenge Act I (levels 1–5) and the starter cars.
-  World Tour, Multiplayer and the Course Editor are full-game only, and so is Ctrl+Shift+U (and its 7-tap phone gesture).
+- The free web demo has only the CITY, HIGHWAY, CANYON and LAKE ATITLÁN tracks, Multiplayer, Stunt Challenge Act I (levels 1–5) and the starter cars.
+  World Tour and the Course Editor are full-game only, and so is Ctrl+Shift+U (and its 7-tap phone gesture).
+  Tester mode: 10 taps on the menu title turn the full game on in that browser only (no account, no full-game leaderboards).
   The demo's limits live in `G.FREE` (`js/account.js`) and `FREE_TRACKS` (`api/index.php`). Keep the two in step.
 - Accounts, PayPal buying (IPN) and licenses: `api/shop.php`, tables `rdstr_accounts/tokens/payments` in the `_games` DB.
 - Oscar turns the game on by hand at **admin.html** (race-control passkey): gifts, other payment methods, password resets.

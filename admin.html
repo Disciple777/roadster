@@ -103,7 +103,7 @@
       <td>${r.full ? day(r.full_at) : '—'}</td>
       <td class="dim">${esc(r.note)}</td>
       <td class="dim">${day(r.last_at || r.created_at)}</td>
-      <td class="row">${r.full ? `<button class="small" data-revoke="${esc(r.email)}">Revoke</button>` : `<button class="small" data-grant="${esc(r.email)}">Activate</button>`}${r.claimed ? `<button class="small" data-reset="${esc(r.email)}">New password</button>` : ''}</td>
+      <td class="row">${r.full ? `<button class="small" data-revoke="${esc(r.email)}">Revoke</button>` : `<button class="small" data-grant="${esc(r.email)}">Activate</button>`}<button class="small" data-link="${esc(r.email)}">Password link</button><button class="small" data-reset="${esc(r.email)}">New password</button></td>
     </tr>`).join('') || '<tr><td colspan="6" class="dim">No accounts.</td></tr>';
   }
   async function pays() {
@@ -148,6 +148,10 @@
         await call('lic_revoke', { email: b.dataset.revoke }); say('l-msg', `Full game off for ${esc(b.dataset.revoke)}.`, 'good');
       } else if (b.dataset.grant) {
         await call('lic_grant', { email: b.dataset.grant, src: 'manual' }); say('l-msg', `Full game on for ${esc(b.dataset.grant)}.`, 'good');
+      } else if (b.dataset.link) {
+        const j = await call('pw_link', { email: b.dataset.link });
+        const copied = await navigator.clipboard.writeText(j.link).then(() => true, () => false);
+        say('l-msg', `Password link for ${esc(b.dataset.link)}${copied ? ' (copied)' : ''}: <span class="pw" style="word-break:break-all">${esc(j.link)}</span><br>Send it to them: they open it and choose their password. Works once, for 2 days.`, 'good');
       } else if (b.dataset.reset) {
         if (!confirm(`Give ${b.dataset.reset} a new password? Their devices get signed out.`)) return;
         const j = await call('pw_reset', { email: b.dataset.reset });

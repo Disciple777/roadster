@@ -9,7 +9,8 @@
  * The receiving PayPal account is 'paypal_email' in config.php (PAYPAL_EMAIL in .env.deploy, via push-config).
  *
  * By hand (admin.html, race-control passkey): lic_grant turns it on for any email (the account is made if it does
- * not exist yet, and whoever signs up with that email gets it), lic_revoke turns it off, pw_reset gives a new password.
+ * not exist yet, and whoever signs up with that email gets it), lic_revoke turns it off, pw_reset gives a new password,
+ * pw_link a link where they choose their own.
  */
 declare(strict_types=1);
 
@@ -23,6 +24,8 @@ function shop_route(string $a): void {
     switch ($a) {
         case 'signup': signup(); break;
         case 'login': login(); break;
+        case 'pw_forgot': pw_forgot(); break;
+        case 'pw_choose': pw_choose(); break;
         case 'logout': logout(); break;
         case 'me': me(); break;
         case 'buy': buy(); break;
@@ -33,6 +36,7 @@ function shop_route(string $a): void {
         case 'lic_grant': rd_admin(); lic_grant(); break;
         case 'lic_revoke': rd_admin(); lic_revoke(); break;
         case 'pw_reset': rd_admin(); pw_reset(); break;
+        case 'pw_link': rd_admin(); pw_link(); break;
         case 'pay_list': rd_admin(); pay_list(); break;
     }
 }
@@ -100,13 +104,65 @@ function login(): void {
     $a = find_account($email);
     if (!$a || $a['pass_hash'] === '' || !password_verify($pw, $a['pass_hash'])) {
         usleep(700000); // slows down guessing
-        if ($a && $a['pass_hash'] === '') rd_fail(403, 'unclaimed', 'This email has no password yet: choose one with CREATE ACCOUNT.');
+        if ($a && $a['pass_hash'] === '') rd_fail(403, 'unclaimed', 'This email has no password yet: choose one with CREATE ACCOUNT, or tap FORGOT PASSWORD.');
         rd_fail(403, 'bad_login', 'Wrong email or password.');
     }
     if (password_needs_rehash($a['pass_hash'], PASSWORD_DEFAULT)) {
         rd_db()->prepare('UPDATE ' . rd_prefix() . 'accounts SET pass_hash = ? WHERE id = ?')->execute([password_hash($pw, PASSWORD_DEFAULT), $a['id']]);
     }
     rd_json(['ok' => true, 'token' => new_token((int) $a['id']), 'account' => acct_out($a)]);
+}
+
+// ---------------- forgotten password ----------------
+const RESET_TTL = 3600;      // an emailed link
+const RESET_TTL_ADMIN = 86400 * 2; // one Oscar sends by hand
+const RESETS_PER_HOUR = 3;   // emails per account
+
+/** A one-time link where this account's owner chooses a password. The key sits after the #, so it never reaches a server log. */
+function reset_link(int $accountId, int $ttl): string {
+    $key = bin2hex(random_bytes(32));
+    $now = time();
+    $db = rd_db(); $p = rd_prefix();
+    $db->prepare("DELETE FROM {$p}resets WHERE expires_at < ?")->execute([$now - 3600]);
+    $db->prepare("INSERT INTO {$p}resets (key_hash, account_id, created_at, expires_at) VALUES (?, ?, ?, ?)")->execute([hash('sha256', $key), $accountId, $now, $now + $ttl]);
+    return (empty($_GET['sandbox']) ? SHOP_BASE : 'http://localhost:8080/') . '#reset=' . $key;
+}
+
+/** Email a password link. Also for accounts that never had a password (a gift or a payment). */
+function pw_forgot(): void {
+    post_only();
+    $email = rd_email(rd_in('email', ''));
+    $a = find_account($email);
+    if (!$a) { usleep(700000); rd_fail(404, 'not_found', 'There is no account with that email.'); }
+    $p = rd_prefix();
+    $st = rd_db()->prepare("SELECT COUNT(*) FROM {$p}resets WHERE account_id = ? AND created_at > ?");
+    $st->execute([$a['id'], time() - 3600]);
+    if ((int) $st->fetchColumn() >= RESETS_PER_HOUR) rd_fail(429, 'too_many', 'We already sent you a few links. Check your spam folder, or try again in an hour.');
+    $link = reset_link((int) $a['id'], RESET_TTL);
+    if (!empty($_GET['sandbox'])) rd_json(['ok' => true, 'link' => $link]); // local development: no real email
+    $text = "Hi!\n\nOpen this link to choose a password for your Roadster Thruster account:\n\n$link\n\n"
+          . "It works once, for one hour. If you didn't ask for it, ignore this email: nothing changes.\n";
+    if (!rd_mail($email, 'Choose your Roadster Thruster password', $text)) rd_fail(502, 'mail_failed', 'The email could not be sent. Please try again later.');
+    rd_json(['ok' => true]);
+}
+
+/** The link's other end: set the password, sign every other device out, and sign this one in. */
+function pw_choose(): void {
+    post_only();
+    $pw = password_in();
+    $key = (string) rd_in('reset', '');
+    $db = rd_db(); $p = rd_prefix();
+    $st = $db->prepare("SELECT account_id FROM {$p}resets WHERE key_hash = ? AND expires_at > ?");
+    $st->execute([hash('sha256', $key), time()]);
+    $id = (int) $st->fetchColumn();
+    if (!$id) { usleep(700000); rd_fail(403, 'bad_link', 'This link was already used or is too old. Ask for a new one with FORGOT PASSWORD.'); }
+    $db->prepare("DELETE FROM {$p}resets WHERE account_id = ?")->execute([$id]);
+    $db->prepare("DELETE FROM {$p}tokens WHERE account_id = ?")->execute([$id]);
+    $db->prepare("UPDATE {$p}accounts SET pass_hash = ? WHERE id = ?")->execute([password_hash($pw, PASSWORD_DEFAULT), $id]);
+    $st = $db->prepare("SELECT * FROM {$p}accounts WHERE id = ?");
+    $st->execute([$id]);
+    $a = $st->fetch();
+    rd_json(['ok' => true, 'token' => new_token($id), 'account' => acct_out($a)]);
 }
 
 function logout(): void {
@@ -337,7 +393,16 @@ function pw_reset(): void {
     $db = rd_db(); $p = rd_prefix();
     $db->prepare("UPDATE {$p}accounts SET pass_hash = ? WHERE id = ?")->execute([password_hash($pw, PASSWORD_DEFAULT), $a['id']]);
     $db->prepare("DELETE FROM {$p}tokens WHERE account_id = ?")->execute([$a['id']]);
+    $db->prepare("DELETE FROM {$p}resets WHERE account_id = ?")->execute([$a['id']]);
     rd_json(['ok' => true, 'password' => $pw]);
+}
+
+/** A password link for Oscar to send by hand (chat, SMS): the way in when the email doesn't arrive. */
+function pw_link(): void {
+    post_only();
+    $a = find_account(rd_email(rd_in('email', '')));
+    if (!$a) rd_fail(404, 'not_found', 'No account with that email.');
+    rd_json(['ok' => true, 'link' => reset_link((int) $a['id'], RESET_TTL_ADMIN)]);
 }
 
 function pay_list(): void {

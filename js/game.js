@@ -101,7 +101,9 @@
       if (!this.settings.todAuto) { this.settings.tod = 'auto'; this.settings.todAuto = 1; } // once: older saves pinned NIGHT, now each track has its own
       // v2 laps: street races default to 2 laps and courses to 1 (the official lengths); 3 is the long option
       if (!G.GARAGE_CARS.includes(this.settings.car) || !G.carUnlocked(this.settings.car)) this.settings.car = 'thruster';
-      if (!G.trackOpen(this.settings.track) && !(G.tourState() && G.isFull())) this.settings.track = 'city'; // the free web demo's circuits only
+      // a free player joining someone's room gets the host's circuit for as long as they are in that room
+      try { this.mpGuest = (JSON.parse(sessionStorage.getItem('rt-mp') || 'null') || {}).act === 'join'; } catch (e) { this.mpGuest = false; }
+      if (!this.mpGuest && !G.trackOpen(this.settings.track) && !(G.tourState() && G.isFull())) this.settings.track = 'city'; // the free web demo's circuits only
       if (this.settings.lapsV !== 2) { Object.assign(this.settings, { laps: 2, courseLaps: 1, lapsV: 2 }); G.store.set('settings', this.settings); }
       this.Q = QUALITY[this.settings.quality] || QUALITY.high;
       this.state = 'loading';
@@ -239,7 +241,7 @@
       this.syncOfficial();
       let mpAuto = null;
       try { mpAuto = JSON.parse(sessionStorage.getItem('rt-mp') || 'null'); sessionStorage.removeItem('rt-mp'); } catch (e) { /* ignore */ }
-      if (mpAuto && G.isFull()) { this.showPanel('mp'); if (mpAuto.act === 'host') this.mpHost(); else this.mpJoin(mpAuto.code, true); }
+      if (mpAuto) { this.showPanel('mp'); if (mpAuto.act === 'host') this.mpHost(); else this.mpJoin(mpAuto.code, true); }
       $('loading').classList.add('hidden');
       this.last = performance.now();
       renderer.setAnimationLoop((t) => this.frame(t));
@@ -374,7 +376,7 @@
         if (taps.length >= 7) { taps = []; toggleUnlockAll(); }
       });
       const toggleUnlockAll = () => {
-        if (!G.isFull()) { this.toast('UNLOCK-ALL NEEDS THE FULL GAME'); return; }
+        if (!G.isFull()) { this.toast('UNLOCK-ALL NEEDS THE FULL GAME OR TESTER MODE'); return; }
         const on = !G.store.get('unlockAll', false);
         G.store.set('unlockAll', on);
         if (on && this.previewId) { S.car = this.previewId; G.store.set('settings', S); this.previewId = null; const id = S.car; G.loadCar(id).then(() => { if (S.car === id) this.setPlayerCar(id, S.paint); }); }
@@ -577,7 +579,7 @@
       const draw = () => {
         const full = G.isFull();
         for (const id of ['s-track', 's-mptrack']) { const el = $(id); if (el) el.querySelectorAll('button').forEach((b) => b.classList.toggle('full-lock', !G.trackOpen(b.dataset.v))); }
-        for (const id of ['btn-tour', 'btn-mp', 'btn-editor']) { const el = $(id); if (el) el.classList.toggle('full-lock', !full); }
+        for (const id of ['btn-tour', 'btn-editor']) { const el = $(id); if (el) el.classList.toggle('full-lock', !full); }
         if (this.garageRefresh) this.garageRefresh();
         if ($('chal').classList.contains('open')) this.buildChalPanel();
       };
@@ -586,6 +588,7 @@
         if (full) return;
         // signed out (or the license was taken back): off any locked car or circuit
         if (!G.carUnlocked(S.car)) { S.car = 'thruster'; G.store.set('settings', S); G.loadCar('thruster').then(() => { if (S.car === 'thruster') this.setPlayerCar('thruster', S.paint); }); }
+        if (this.net || this.mpGuest) return; // in a room: the circuit is the host's
         if (!G.trackOpen(S.track)) { S.track = 'city'; this.saveSettings('track'); }
         if (!G.trackOpen(G.TRACK_ID) && !document.body.classList.contains('playing')) location.reload();
       });
@@ -781,7 +784,7 @@
         ghost: mode === 'course' ? this.ghostRec.data : undefined,
       }).then((r) => {
         el.innerHTML = `${r.best ? 'NEW PERSONAL BEST · ' : ''}<b>#${r.rank}</b> of ${r.total} on the ${where} leaderboard`;
-      }).catch(() => { el.textContent = 'Leaderboard offline: this run was not saved.'; }).finally(() => { this.submitP = null; });
+      }).catch((e) => { el.textContent = G.boardError(e); }).finally(() => { this.submitP = null; });
     }
 
     // the official course can be edited from race control: fetch this circuit's layout, keep a copy for offline
@@ -1242,7 +1245,7 @@
       for (const el of [...nameEls, codeEl]) el.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter' && el !== codeEl) el.blur(); });
       for (const el of nameEls) el.addEventListener('change', () => { S.mpName = el.value.replace(/[^\w \-.!?]/g, '').trim().slice(0, 12).toUpperCase() || S.mpName; for (const o of nameEls) o.value = S.mpName; G.store.set('settings', S); });
       codeEl.addEventListener('keydown', (e) => { if (e.key === 'Enter') this.mpJoin(codeEl.value); });
-      click('btn-mp', () => { if (this.needFull('MULTIPLAYER')) return; this.mpStatus(''); this.showPanel('mp'); });
+      click('btn-mp', () => { this.mpStatus(''); this.showPanel('mp'); });
       click('btn-host', () => this.mpHost());
       click('btn-join', () => this.mpJoin(codeEl.value));
       click('btn-leave', () => this.mpLeave());
@@ -1279,6 +1282,7 @@
     async mpHost() {
       const S = this.settings;
       if (this.net || this._mpBusy) return;
+      if (!G.trackOpen(S.track)) { this.needFull((G.TRACKS[S.track] || {}).name || 'This track'); return; }
       // another circuit means rebuilding the world: reload, then open the room
       if (S.track !== G.TRACK_ID) { try { sessionStorage.setItem('rt-mp', JSON.stringify({ act: 'host' })); } catch (e) { /* ignore */ } location.reload(); return; }
       this._mpBusy = true;
@@ -1308,8 +1312,15 @@
           location.reload(); return;
         }
         this.net = net; this.mpStatus(''); this.mpEnter();
-      } catch (e) { net.leave(); this.mpStatus(e.message, true); }
+      } catch (e) { net.leave(); this.mpUnguest(); this.mpStatus(e.message, true); }
       this._mpBusy = false;
+    }
+    // out of a room: a free player who was on the host's full-game circuit goes back to a free one
+    mpUnguest() {
+      this.mpGuest = false;
+      if (G.trackOpen(this.settings.track)) return;
+      this.settings.track = 'city'; this.saveSettings('track');
+      for (const id of ['s-track', 's-mptrack']) $(id).querySelectorAll('button').forEach((b) => b.classList.toggle('sel', b.dataset.v === 'city'));
     }
     // into the lobby (also between races): the world goes back to the menu idle, the room stays open
     mpEnter() {
@@ -1394,6 +1405,7 @@
       if (this.net) { this.net.leave(); this.net = null; }
       document.body.classList.remove('mp');
       $('btn-again').textContent = 'RACE AGAIN'; $('btn-rmenu').textContent = 'MENU';
+      this.mpUnguest();
       this.toMenu();
     }
     // send our car, move theirs
@@ -1690,7 +1702,7 @@
         time_ms: Math.round((t.time || 0) * 1000), score: me.pts,
       }).then((r) => {
         el.innerHTML = `${r.best ? 'NEW PERSONAL BEST · ' : ''}<b>#${r.rank}</b> of ${r.total} on the WORLD TOUR leaderboard`;
-      }).catch(() => { el.textContent = said + ' Leaderboard offline: this tour was not saved.'; }).finally(() => { this.submitP = null; });
+      }).catch((e) => { el.textContent = said + ' ' + G.boardError(e); }).finally(() => { this.submitP = null; });
     }
     // the tour panel: stops, standings so far, and whether this starts or continues one
     buildTourPanel() {

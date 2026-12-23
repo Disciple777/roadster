@@ -1817,7 +1817,7 @@
       const g = this.game, c = this.course;
       g.submitP = G.api.submit({ name: g.settings.mpName, track: c.track, mode: 'chal', laps: c.laps, time_ms: Math.round(this.runTime * 1000), score: Math.round(this.total) })
         .then((r) => { if (el) el.innerHTML = `${r.best ? 'NEW PERSONAL BEST · ' : ''}<b>#${r.rank}</b> of ${r.total} on the Stunt Challenge leaderboard`; })
-        .catch(() => { if (el) el.textContent = 'Leaderboard offline: this run was not saved.'; }).finally(() => { g.submitP = null; });
+        .catch((e) => { if (el) el.textContent = G.boardError(e); }).finally(() => { g.submitP = null; });
     }
 
     // camera: stay under ceilings (the garage) and above surfaces

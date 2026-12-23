@@ -490,6 +490,7 @@ body.is-full #btn-getfull { border-color: rgba(120, 255, 160, 0.35); background:
 
 /* full game owners: no sales pitch; the download block and the cloud-save note instead */
 body.is-full #acct .acct-pitch, body.is-full #acct .acct-list, body.is-full #acct .acct-fund, body.is-full #acct .acct-payhint { display: none; }
+#acct.resetting .acct-pitch, #acct.resetting .acct-list, #acct.resetting .acct-fund, #acct.resetting .acct-payhint { display: none; }
 #acct .acct-cloud { font-size: 13px; opacity: 0.75; margin: 4px 0 10px; }
 #acct .acct-get { margin: 6px 0 12px; }
 #acct .acct-get .hint { margin-top: 8px; transition: color 0.2s; }
