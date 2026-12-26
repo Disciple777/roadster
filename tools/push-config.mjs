@@ -66,6 +66,7 @@ async function main() {
     await client.uploadFrom(tmp, 'config.php');
     const found = (await client.list(dir)).find((f) => f.name === 'config.php');
     console.log(found ? `  uploaded api/config.php (${found.size} B)` : '  WARNING: config.php not in the remote listing after upload');
+    await mailTest(env);
   } catch (err) {
     console.error('  FAILED: ' + safeError(err, env));
     process.exitCode = 1;
@@ -73,6 +74,18 @@ async function main() {
     if (client) client.close();
     try { fs.unlinkSync(tmp); } catch { /* already gone */ }
   }
+}
+
+// have the live server send one email from the mailbox to itself: proof that password links can go out
+async function mailTest(env) {
+  if (!env.SMTP_USER || !env.SMTP_PASS || !env.ADMIN_PASSKEY || !env.APP_BASE) return;
+  await new Promise((r) => setTimeout(r, 5000)); // PHP may still hold the old config for a moment
+  try {
+    const r = await fetch(env.APP_BASE.replace(/\/+$/, '') + '/api/index.php', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ a: 'mail_test', key: env.ADMIN_PASSKEY }), signal: AbortSignal.timeout(45000) });
+    const j = await r.json();
+    console.log(j.ok ? '  test email: accepted by the mail server' : '  test email FAILED: ' + (j.message || j.error));
+    if (!j.ok) process.exitCode = 1;
+  } catch (e) { console.error('  test email FAILED: ' + safeError(e, env)); process.exitCode = 1; }
 }
 
 main();

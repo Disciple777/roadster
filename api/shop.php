@@ -37,6 +37,7 @@ function shop_route(string $a): void {
         case 'lic_revoke': rd_admin(); lic_revoke(); break;
         case 'pw_reset': rd_admin(); pw_reset(); break;
         case 'pw_link': rd_admin(); pw_link(); break;
+        case 'mail_test': rd_admin(); mail_test(); break;
         case 'pay_list': rd_admin(); pay_list(); break;
     }
 }
@@ -406,6 +407,14 @@ function pw_link(): void {
     $a = find_account(rd_email(rd_in('email', '')));
     if (!$a) rd_fail(404, 'not_found', 'No account with that email.');
     rd_json(['ok' => true, 'link' => reset_link((int) $a['id'], RESET_TTL_ADMIN)]);
+}
+
+/** Can the live server really send? One email from the game's mailbox to itself (tools/push-config.mjs calls this). */
+function mail_test(): void {
+    post_only();
+    if (!rd_mail_ready()) rd_fail(503, 'mail_off', 'No mailbox is set up.');
+    if (!rd_mail(rd_config()['smtp_user'], 'Roadster Thruster: mailbox test', "The game can send emails.\n")) rd_fail(502, 'mail_failed', 'The mail server did not accept the login or the message.');
+    rd_json(['ok' => true]);
 }
 
 function pay_list(): void {

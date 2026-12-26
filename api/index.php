@@ -17,7 +17,7 @@
  *   POST {a:"signup" | "login", email, password} → {token, account}    POST {a:"me" | "logout" | "buy", token}
  *   POST {a:"pw_forgot", email} mails a password link    POST {a:"pw_choose", reset, password} → {token, account}
  *   POST ?a=ipn                                   PayPal Instant Payment Notification (form-encoded)
- *   POST {a:"lic_list" | "lic_grant" | "lic_revoke" | "pw_reset" | "pw_link" | "pay_list", key, ...}   license admin (passkey)
+ *   POST {a:"lic_list" | "lic_grant" | "lic_revoke" | "pw_reset" | "pw_link" | "mail_test" | "pay_list", key, ...}   license admin (passkey)
  * Runs on the full-game tracks (FREE_TRACKS lists the rest) and World Tours only rank with a full-game token.
  *
  * Only official runs count: a 2-lap street race in heavy traffic against 7 pro rivals, or 1 lap of the
