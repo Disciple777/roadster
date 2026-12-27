@@ -97,10 +97,10 @@
           gl_FragColor = vec4(col, 1.0);
         }`,
     });
-    const sky = new T.Mesh(new T.SphereGeometry(3000, 32, 16), skyMat);
+    const sky = new T.Mesh(new T.SphereGeometry(3000, 32, 16), skyMat); city.skyU = skyMat.uniforms;
     sky.frustumCulled = false; sky.renderOrder = -10;
     scene.add(sky);
-    const wild = !!G.TRACK.wild, fogK = G.TRACK.fogK || 1; // open country: see further
+    const wild = !!G.TRACK.wild, fogK = (G.TRACK.fogK || 1) * (G.TRACK.theme === 'atitlan' && G.surfaces('atitlan', Q) ? 0.66 : 1); // open country: see further
     scene.fog = new T.FogExp2(tod.fog, tod.fogDensity * fogK);
     scene.background = new T.Color(tod.fog);
 
@@ -590,7 +590,7 @@
 
     // ---------- distant mountains silhouette ring (sunset reads better) ----------
     {
-      const mesas = !!G.surfaces(G.TRACK.theme, Q) && G.TRACK.theme === 'canyon', segs = mesas ? 480 : 96, pos = [], idx = [];
+      const mesas = !!G.surfaces(G.TRACK.theme, Q) && G.TRACK.theme === 'canyon', lake = !!G.surfaces(G.TRACK.theme, Q) && G.TRACK.theme === 'atitlan', segs = mesas ? 480 : 96, pos = [], idx = [];
       for (let i = 0; i <= segs; i++) {
         const a = (i / segs) * Math.PI * 2, rr = 2200;
         let hgt = (60 + 90 * Math.abs(Math.sin(a * 3.0 + 1.0)) + 50 * Math.abs(Math.sin(a * 7.3)) + R() * 20) * (G.TRACK.theme === 'alps' || G.TRACK.theme === 'fjord' ? 2.6 : G.TRACK.theme === 'atitlan' ? 2.0 : G.TRACK.theme === 'isle' ? 0 : 1); // isle: open ocean to the horizon
@@ -599,7 +599,7 @@
         if (i < segs) { const k = i * 2; idx.push(k, k + 2, k + 1, k + 1, k + 2, k + 3); }
       }
       const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(pos, 3)); g.setIndex(idx);
-      const mtn = new T.Mesh(g, new T.MeshBasicMaterial({ color: (city.mtnTint = (t, c) => mesas ? c.set(t.fog).lerp(new T.Color(0x9a6a56).multiplyScalar(t.stars ? 0.08 : 1), 0.5) : c.set(t.horizon).multiplyScalar(0.25))(tod, new T.Color()), side: T.DoubleSide, fog: false }));
+      const mtn = new T.Mesh(g, new T.MeshBasicMaterial({ color: (city.mtnTint = (t, c) => mesas ? c.set(t.fog).lerp(new T.Color(0x9a6a56).multiplyScalar(t.stars ? 0.08 : 1), 0.5) : lake ? c.set(t.horizon).multiply(new T.Color(0.62, 0.76, 0.86)) : c.set(t.horizon).multiplyScalar(0.25))(tod, new T.Color()), side: T.DoubleSide, fog: false }));
       city.mtnMat = mtn.material;
       mtn.position.set((track.minX + track.maxX) / 2, 0, (track.minZ + track.maxZ) / 2);
       scene.add(mtn);

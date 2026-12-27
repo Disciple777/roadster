@@ -1,4 +1,4 @@
-"""Rocks and cactus of the Canyon: a sculpted high-poly version and a light in-game version of each, for TextureCraft to bake.
+"""Rocks and cactus of the Canyon, volcanic rocks of Lake Atitlán (lava1-3): a sculpted high-poly version and a light in-game version of each, for TextureCraft to bake.
    blender -b -P tools/materials/canyon_props.py -- <out folder> [name ...]
 Writes <name>_low.glb (metres, Y up, standing on 0), <name>_normal.png and <name>_ao.png baked from the sculpted one. Next: tools/materials/canyon_props.mjs."""
 import bpy, math, os, random, sys
@@ -24,7 +24,7 @@ def beds(z, seed, n=1.0):
         r += amp * (h - 0.5) * smooth(0, 0.16, t) * smooth(0, 0.1, 1 - t) - amp * 0.25 * (1 - smooth(0, 0.12, min(t, 1 - t)))
     return r
 
-def boulder(name, seed):
+def boulder(name, seed, layers=True):
     bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=7, radius=1); ob = bpy.context.object; ob.name = name
     random.seed(seed); planes = []
     for _ in range(15):
@@ -35,7 +35,7 @@ def boulder(name, seed):
         rs = sorted(h / max(w.dot(n), 1e-3) for n, h in planes if w.dot(n) > 0.05); r = rs[0]
         if len(rs) > 1: e = smooth(0, 0.09, rs[1] - rs[0]); r -= 0.035 * (1 - e)          # worn edges between the broken faces
         p = d * min(r, 1.25)
-        r2 = 0.05 * beds(p.z + 0.12 * p.x, seed, 0.42) + 0.05 * fbm(p * 2.6, 6, seed) - 0.05 * smooth(0.55, 0.9, abs(fbm(p * 1.7, 4, seed + 5)))
+        r2 = (0.05 * beds(p.z + 0.12 * p.x, seed, 0.42) if layers else 0.07 * fbm(p * 1.1, 4, seed + 8) - 0.045 * smooth(0.25, 0.6, fbm(p * 7.5, 3, seed + 6))) + 0.05 * fbm(p * 2.6, 6, seed) - 0.05 * smooth(0.55, 0.9, abs(fbm(p * 1.7, 4, seed + 5)))
         v.co = p + d * r2
     return ob
 
@@ -110,7 +110,9 @@ def unwrap(ob, angle=62):
     bpy.ops.object.select_all(action='DESELECT'); ob.select_set(True); bpy.context.view_layer.objects.active = ob
     bpy.ops.object.mode_set(mode='EDIT'); bpy.ops.mesh.select_all(action='SELECT'); bpy.ops.uv.smart_project(angle_limit=math.radians(angle), island_margin=0.006); bpy.ops.object.mode_set(mode='OBJECT')
 
-ALL = {'boulder1': (lambda: boulder('boulder1', 4), 520), 'boulder2': (lambda: boulder('boulder2', 11), 520), 'hoodoo1': (lambda: tower('hoodoo1', 2), 1500), 'hoodoo2': (lambda: tower('hoodoo2', 7, 10, 1.55), 1500), 'saguaro': (lambda: saguaro('saguaro', True), 0)}
+ALL = {'boulder1': (lambda: boulder('boulder1', 4), 520), 'boulder2': (lambda: boulder('boulder2', 11), 520), 'hoodoo1': (lambda: tower('hoodoo1', 2), 1500), 'hoodoo2': (lambda: tower('hoodoo2', 7, 10, 1.55), 1500), 'saguaro': (lambda: saguaro('saguaro', True), 0),
+       # Lake Atitlán: volcanic rock, broken and pitted instead of layered
+       'lava1': (lambda: boulder('lava1', 21, False), 520), 'lava2': (lambda: boulder('lava2', 34, False), 520), 'lava3': (lambda: boulder('lava3', 47, False), 520)}
 for name, (make, tris) in ALL.items():
     if ONLY and name not in ONLY: continue
     bpy.ops.wm.read_factory_settings(use_empty=True); hi = make(); lo = lower(hi, name + '_low', tris) if tris else saguaro(name + '_low', False)

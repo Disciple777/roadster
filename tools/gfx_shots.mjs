@@ -37,6 +37,22 @@ const VIEWS = {
     '13-slot-canyon': [4510, 1.8, { pos: [-10, 7, 5], look: [60, -4, -4], fov: 62 }],
     '14-asphalt-close': [1700, 1.8, { pos: [-5.5, -1.2, 0.7], look: [10, 0.4, 0.4], fov: 45 }],
   },
+  atitlan: {
+    '01-start': [60, 1.8],
+    '02-lake-shore': [230, 1.8, { pos: [-9, 3.6, 1.8], look: [40, -14, 2], fov: 58 }],
+    '03-river-jump': [350, 1.8, { pos: [-14, -4, 5], look: [120, 0, 4], fov: 60 }],
+    '04-climb': [900, 1.8, { pos: [-10, 5, 2.4], look: [60, -6, 7], fov: 60 }],
+    '05-landslide': [1130, 1.8, { pos: [-14, 0, 6], look: [80, 0, 2], fov: 62 }],
+    '06-lookout': [1800, 1.8, { pos: [-14, -8, 7], look: [120, 20, 6], fov: 66 }],
+    '07-lake-view': [2250, 1.8, { pos: [0, 0, 14], look: [60, 90, -4], fov: 66 }],
+    '08-pueblo': [2620, 1.8, { pos: [-10, -3, 2.6], look: [40, 3, 2.5], fov: 60 }],
+    '09-volcanoes': [3500, 1.8, { pos: [-8, 4, 2.2], look: [60, -30, 16], fov: 66 }],
+    '10-hillside': [3950, 1.8],
+    '11-indian-nose': [4600, 1.8, { pos: [-12, 4, 5], look: [110, 0, 4], fov: 62 }],
+    '12-three-jumps': [4900, 1.8, { pos: [-14, -3, 7], look: [120, 0, -8], fov: 62 }],
+    '13-water-level': [200, 1.8, { pos: [0, 60, 3], look: [120, 160, 4], fov: 62 }],
+    '14-asphalt-close': [3300, 1.8, { pos: [-5.5, -1.2, 0.7], look: [10, 0.4, 0.4], fov: 45 }],
+  },
 };
 // stretches for the video: [from metre, to metre, lane, camera like above]
 const FLY = {
@@ -45,6 +61,12 @@ const FLY = {
     [1050, 1370, -1.8, { pos: [-8, 5, 1.6], look: [20, -3, 2.4], fov: 60 }],
     [2060, 2380, 1.8, { pos: [-10, 0, 3], look: [24, 0, 2], fov: 62 }],
     [3400, 3720, 1.8, { pos: [-8, -6, 3], look: [22, 1, 1.5], fov: 60 }],
+  ],
+  atitlan: [
+    [60, 380, 1.8, { pos: [-9, -2.5, 2.8], look: [24, 1, 2.2], fov: 60 }],
+    [2190, 2510, 1.8, { pos: [-9, -4, 5], look: [30, 22, 0.5], fov: 64 }],
+    [3240, 3560, 1.8, { pos: [-8, 5, 2], look: [22, -4, 4], fov: 62 }],
+    [1620, 1940, 1.8, { pos: [-10, -3, 4], look: [26, 4, 3], fov: 62 }],
   ],
 };
 
@@ -60,7 +82,7 @@ const url = `http://localhost:${server.address().port}/`;
 const CHROME = ['C:/Program Files/Google/Chrome/Application/chrome.exe', 'C:/Program Files (x86)/Google/Chrome/Application/chrome.exe', '/usr/bin/google-chrome'].find((f) => fs.existsSync(f));
 const prof = fs.mkdtempSync(path.join(os.tmpdir(), 'gfx-'));
 const chrome = spawn(CHROME, ['--headless=new', '--remote-debugging-port=0', '--user-data-dir=' + prof, `--window-size=${WID},${HEI}`, '--use-angle=d3d11', '--ignore-gpu-blocklist', '--hide-scrollbars', '--mute-audio', '--no-first-run', '--host-resolver-rules=MAP localhost 127.0.0.1', 'about:blank'], { stdio: 'ignore' });
-const bye = async (code) => { chrome.kill(); server.close(); await new Promise((r) => setTimeout(r, 800)); try { fs.rmSync(prof, { recursive: true, force: true, maxRetries: 5 }); } catch { /* Chrome still letting go */ } process.exit(code); };
+const bye = async (code) => { chrome.kill(); server.close(); await new Promise((r) => setTimeout(r, 800)); try { fs.rmSync(prof, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }); } catch { /* Chrome still letting go */ } process.exit(code); };
 const errors = [];
 try {
   let port; for (let i = 0; i < 100 && !port; i++) { await new Promise((r) => setTimeout(r, 100)); try { port = fs.readFileSync(path.join(prof, 'DevToolsActivePort'), 'utf8').split('\n')[0]; } catch { /* not yet */ } }

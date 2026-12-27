@@ -807,6 +807,7 @@
       ctx.fillStyle = '#f00'; ctx.fillRect(X(lo), 0, X(lo + 0.16) - X(lo), H); ctx.fillRect(X(hi - 0.16), 0, X(hi) - X(hi - 0.16), H);
       const dash = (a) => { for (let k = 1; k < a.length; k++) ctx.fillRect(X((a[k] + a[k - 1]) / 2) - 4, 0, 8, H / 3); };
       dash([...G.LANES_FWD].sort((a, b) => a - b)); dash([...G.LANES_ONC].sort((a, b) => a - b));
+      if (G.LANES_ONC.length) { ctx.fillStyle = '#00f'; for (const s of [-1, 1]) ctx.fillRect(X(s * 0.21 - 0.07), 0, X(0.14) - X(0), H); } // blue: the double yellow between the directions
     }, { repeat: true, srgb: false });
   }
 

@@ -21,7 +21,7 @@ Full workflow and specs: **[docs/cars.md](docs/cars.md)**. In short:
 
 ## Realistic graphics
 Process for any track: **[docs/graphics/README.md](docs/graphics/README.md)**; what each track got: `docs/graphics/<track>.md`. In short:
-- Done so far: CANYON only. Textures are made in ArtCraft (MaterialCraft, TextureCraft) by the scripts in `tools/materials/`.
+- Done so far: CANYON and LAKE ATITLÁN (its land, lake and trees are in `js/lake.js`). Textures are made in ArtCraft (MaterialCraft, TextureCraft) by the scripts in `tools/materials/`.
 - The game loads them from `textures/<track>/` through `js/pbr.js`; raise `V` there when the files change.
 - Contact shadows and haze (high and ultra): `js/air.js`, one entry per track in `AIR`.
 - Before/after pictures, timing and video: `tools/gfx_shots.mjs`.

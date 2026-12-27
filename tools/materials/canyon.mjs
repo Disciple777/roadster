@@ -6,14 +6,14 @@ import { open, Fn, Graph } from './craft.mjs';
 import { pathToFileURL } from 'node:url';
 
 // the ending every material shares: a normal map from the height, and dark cavities (where the height is below its surroundings)
-async function finish(g, { height, color, rough, bump = 3, cavity = 1, blur = 12 }) {
+export async function finish(g, { height, color, rough, bump = 3, cavity = 1, blur = 12 }) {
   const wide = await g.node('blur', { intensity: blur }, { input: height });
   const ao = await g.levels(await g.blend(wide, height, 'addSub', 0.5), 0.5 - 0.22 / cavity, 0.52, 0.25, 1);
   await g.output(await g.blend(color, ao, 'multiply', 0.55), 'baseColor');
   await g.output(await g.node('normal', { intensity: bump, opengl: true }, { input: height }), 'normal');
   await g.output(rough, 'roughness'); await g.output(ao, 'ambientOcclusion'); await g.output(height, 'height');
 }
-const perlin = (g, n = 8, s = 0) => g.gray((f) => f.add(0.5, f.mul(0.45, f.noise(n, n, s))), 9);
+export const perlin = (g, n = 8, s = 0) => g.gray((f) => f.add(0.5, f.mul(0.45, f.noise(n, n, s))), 9);
 
 export const MATERIALS = {
   // layered sandstone: beds of uneven thickness, split into blocks by upright joints, pitted and stained
@@ -75,7 +75,7 @@ export const MATERIALS = {
   sage: (g) => plant(g, { blades: 26, spread: 0.8, foot: 0.07, thick: 0.011, tall: 0.78, leaves: true, colors: [[0, 56, 54, 40], [0.4, 104, 112, 84], [1, 172, 178, 146]] }),
 };
 
-async function plant(g, { blades, spread, foot, thick, tall, leaves, colors }) {
+export async function plant(g, { blades, spread, foot, thick, tall, leaves, colors }) {
   const pic = await g.node('pixel_processor', { color_mode: true, function: { t: 'function', v: (() => {
     const f = new Fn(), y = f.sub(1, f.y); let alpha = f.v(0), shade = f.v(0);
     const put = (mask, tone) => { shade = f.mix(shade, tone, mask); alpha = f.max(alpha, mask); };
@@ -95,7 +95,7 @@ async function plant(g, { blades, spread, foot, thick, tall, leaves, colors }) {
 }
 
 // desert floor: fine sand with wind ripples, or stony ground, from the same graph
-async function ground(g, { ripples, stones, small, colors }) {
+export async function ground(g, { ripples, stones, small, colors, stone: pale = [[0.3, 120, 72, 52], [0.5, 164, 108, 80], [0.7, 206, 164, 132]], dark: deep = [[0.3, 92, 66, 54], [0.7, 150, 124, 106]] }) {
   const p = await perlin(g), p2 = await perlin(g, 6, 3), n = await g.fbm(p, 7, { seed: 1, gain: 0.5 }), soft = await g.fbm(p2, 3, { seed: 2 });
   const pebble = async (n, much, s) => { // a flattened dome in some of the cells, each its own size: [height, shade]
     const c = await g.cells(n, n, s, 0.7), size = await g.levels(c.id, 1 - much, 1.05, 0, 1), on = await g.levels(c.id, 1 - much, 1 - much + 0.02);
@@ -114,26 +114,28 @@ async function ground(g, { ripples, stones, small, colors }) {
   base = await g.blend(base, await g.fbm(p, 2, { sx: 40, seed: 3 }), 'copy', 0.05);
   let h = await g.blend(base, Hb, 'add', 0.3); h = await g.blend(h, Ha, 'add', 0.55);
   let c = await g.colors(await g.blend(await g.blend(n, await g.fbm(p2, 3, { sx: 28, seed: 9 }), 'copy', 0.4), base, 'copy', 0.25), colors);
-  const stone = await g.colors(n, [[0.3, 120, 72, 52], [0.5, 164, 108, 80], [0.7, 206, 164, 132]]), dark = await g.colors(n, [[0.3, 92, 66, 54], [0.7, 150, 124, 106]]);
+  const stone = await g.colors(n, pale), dark = await g.colors(n, deep);
   c = await g.blend(c, stone, 'copy', 0.85, await g.levels(Ib, 0.05, 0.4)); c = await g.blend(c, dark, 'copy', 0.75, await g.levels(Ib, 0.55, 0.8));
   c = await g.blend(c, stone, 'copy', 0.95, await g.levels(Ia, 0.05, 0.3)); c = await g.blend(c, dark, 'copy', 0.7, await g.levels(Ia, 0.5, 0.75));
   await finish(g, { height: h, color: c, rough: await g.levels(n, 0.2, 0.8, 0.84, 1), bump: 4, cavity: 1.1, blur: 7 });
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1]).href) {
+// makes every material of a track (or the ones named with --only), three at a time
+export async function run(track, materials, cards = []) { // cards: see-through pictures, 1024 is plenty
   const arg = (k, d) => { const i = process.argv.indexOf('--' + k); return i < 0 ? d : process.argv[i + 1]; };
-  const only = arg('only', Object.keys(MATERIALS).join()).split(','), size = +arg('size', 2048); let bad = 0;
+  const only = arg('only', Object.keys(materials).join()).split(','), full = +arg('size', 2048); let bad = 0;
   const make = async (name) => {
-    const t = Date.now(), c = await open('materialcraft');
+    const t = Date.now(), size = cards.includes(name) ? Math.min(full, 1024) : full, c = await open('materialcraft');
     try {
-      const g = await Graph.create(c, name, size); await MATERIALS[name](g); await g.flush(); const built = Date.now() - t;
+      const g = await Graph.create(c, name, size); await materials[name](g); await g.flush(); const built = Date.now() - t;
       const k = await c.mcRun('graph.cook', { full: true }), e = k.nodes.filter((x) => x.error); if (e.length) throw new Error(JSON.stringify(e));
-      await c.mc('outputs_export', { dir: `canyon/${name}`, format: 'png', size });
-      await c.mc('package_save', { path: `canyon/${name}.sbs` });
+      await c.mc('outputs_export', { dir: `${track}/${name}`, format: 'png', size });
+      await c.mc('package_save', { path: `${track}/${name}.sbs` });
       console.log(`${name}: ${g.n} nodes, built ${(built / 1000).toFixed(1)} s, cooked ${(k.ms / 1000).toFixed(1)} s, total ${((Date.now() - t) / 1000).toFixed(1)} s`);
     } catch (err) { bad = 1; console.log(`${name} FAILED: ${err.message}`); }
     c.close();
   };
-  const todo = [...only]; await Promise.all([1, 2, 3].map(async () => { while (todo.length) await make(todo.shift()); })); // three at a time
+  const todo = [...only]; await Promise.all([1, 2, 3].map(async () => { while (todo.length) await make(todo.shift()); }));
   process.exit(bad);
 }
+if (import.meta.url === pathToFileURL(process.argv[1]).href) run('canyon', MATERIALS);

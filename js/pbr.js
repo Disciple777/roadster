@@ -10,7 +10,13 @@
       cliff: 0xba6c46, sand: 0xd0a074, gravel: 0xb07c56, asphalt: 0x555453, concrete: 0xa69888, wear: 0x008080,
       boulder1: 0xba6c46, boulder2: 0xba6c46, hoodoo1: 0xba6c46, hoodoo2: 0xba6c46, saguaro: 0x62774a, tuft: 0xb09a60, sage: 0x8a9070,
     },
+    atitlan: { // see js/lake.js
+      cliff: 0x897b68, grass: 0x394418, earth: 0x624b38, shore: 0x56524d, canopy: 0x40542a, asphalt: 0x444341, concrete: 0x86847d, wear: 0x008080, water: 0x1d4650,
+      lava1: 0x857963, lava2: 0x857963, lava3: 0x857963, tuft: 0x5c7030, bush: 0x30481e, agave: 0x627c70, maize: 0x708434, bougain: 0x8e1854, leaves: 0x3e5622, needles: 0x2e4624, cloud: 0xf0f0f0,
+    },
   };
+  // see-through plants (one picture with an alpha), and the loose dirt that lies on roads and walls: [material, how much of it]
+  const CARDS = 'tuft,sage,bush,agave,maize,bougain,leaves,needles,cloud'.split(','), DIRT = { canyon: ['sand', 1], atitlan: ['earth', 0.42] };
   const V = 1; // raise when the files change
   const waiting = [];
   G.texturesReady = () => Promise.all(waiting);
@@ -50,8 +56,9 @@
     return {
       textures: () => Object.values(cache),
       detail: Q.level >= 3, far: Q.level >= 4, // bump and shine; a second, larger layer that hides the repeats
-      c: (name) => tex(name + (name === 'tuft' || name === 'sage' ? '' : '_c') + '.webp', hex(name), true),
+      c: (name) => tex(name + (CARDS.includes(name) ? '' : '_c') + '.webp', hex(name), true),
       n: (name) => tex(name + '_n.webp', '#8080e6', false),
+      dirt: DIRT[theme][0], dirty: DIRT[theme][1],
       wear: () => tex('wear.webp', hex('wear'), false),
       prop: (name) => { const p = new ADDONS.GLTFLoader().loadAsync(dir + name + '.glb?v=' + V).then((g) => { let geo; g.scene.traverse((o) => { if (o.isMesh) geo = o.geometry; }); const uv = geo.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setY(i, 1 - uv.getY(i)); return geo; }); waiting.push(p.catch(() => {})); return p; },
     };
@@ -94,6 +101,8 @@
     m.customProgramCacheKey = () => 'pbr' + surface + S.detail + S.far + world;
     return m;
   }
+
+  G.pbrInject = inject;
 
   // the desert: sandstone cliffs with their layers, rippled sand and stony ground on the flats
   G.pbrLand = (S) => inject(new T.MeshStandardMaterial({ color: 0xffffff, roughness: 1, metalness: 0, side: T.DoubleSide }), S, {
@@ -138,21 +147,21 @@
   });
 
   // a road through the desert: worn asphalt, sealed cracks, chipped paint, sand blown in from the edges
-  // mask: R paint, G tyre tracks. The strip is wide metres across; its uv runs 0..1 across and one tile every len metres
+  // mask: R white paint, G tyre tracks, B yellow paint. The strip is wide metres across; its uv runs 0..1 across and one tile every len metres
   G.pbrRoad = (S, mask, wide, len) => inject(new T.MeshStandardMaterial({ roughness: 1, metalness: 0, vertexColors: true }), S, {
     su: wide, sv: len,
-    uniforms: { tA: S.c('asphalt'), tAN: S.n('asphalt'), tS: S.c('sand'), tSN: S.n('sand'), tW: S.wear(), tM: mask },
+    uniforms: { tA: S.c('asphalt'), tAN: S.n('asphalt'), tS: S.c(S.dirt), tSN: S.n(S.dirt), tW: S.wear(), tM: mask }, values: { pDirty: S.dirty, pCrack: S.dirty < 1 ? 0.6 : 1 },
     surface: `
       vec3 a = texture2D(tA, uv / 2.6).rgb, m = texture2D(tM, uv / vec2(${wide.toFixed(3)}, ${len.toFixed(3)})).rgb;
       vec3 w = texture2D(tW, uv / 23.0).rgb, w2 = texture2D(tW, uv.yx / 71.0 + 0.2).rgb;
       float lum = a.g / pMean(tA).g; a = mix(pMean(tA), a, 0.72);
       col = a * (0.78 + 0.5 * w2.g) * vec3(1.05, 1.0, 0.95);
       col *= 1.0 - 0.36 * m.g * (0.55 + 0.6 * w.b);
-      float crack = smoothstep(0.3, 0.62, w.r) * smoothstep(0.35, 0.6, w2.g); col *= 1.0 - 0.6 * crack;
-      float paint = m.r * smoothstep(0.42, 0.72, lum * 0.42 + w.g * 0.6) * (1.0 - 0.6 * crack);
-      col = mix(col, vec3(0.66, 0.64, 0.58) * (0.8 + 0.2 * lum), paint);
+      float crack = smoothstep(0.3, 0.62, w.r) * smoothstep(0.35, 0.6, w2.g) * pCrack; col *= 1.0 - 0.6 * crack;
+      float paint = max(m.r, m.b) * smoothstep(0.42 - 0.16 * m.b, 0.72 - 0.16 * m.b, lum * 0.42 + w.g * 0.6) * (1.0 - 0.6 * crack);
+      col = mix(col, mix(vec3(0.66, 0.64, 0.58), vec3(0.72, 0.42, 0.05), step(m.r, m.b - 0.1)) * (0.8 + 0.2 * lum), paint);
       float edge = abs(uv.x / ${(wide / 2).toFixed(3)} - 1.0);
-      float drift = smoothstep(0.86, 1.12, edge + (w2.g - 0.5) * 0.5 + (w.g - 0.5) * 0.3);
+      float drift = smoothstep(0.86, 1.12, edge + (w2.g - 0.5) * 0.5 + (w.g - 0.5) * 0.3) * pDirty;
       float dust = clamp(drift * 0.95 + 0.1 * w2.b * (1.0 - m.g), 0.0, 1.0);
       col = mix(col, texture2D(tS, uv / 4.0).rgb * vec3(0.95, 0.88, 0.82), dust);
       #ifdef P_DETAIL
@@ -163,8 +172,8 @@
 
   // cast concrete with dust on it. su, sv: how many metres the strip's uv 0..1 covers. world: take it from the position instead
   G.pbrConcrete = (S, { su = 1, sv = 1, world = false, tint = 0xffffff, dust = 0.35, shade = true } = {}) => inject(new T.MeshStandardMaterial({ color: tint, roughness: 1, metalness: 0, side: T.DoubleSide, vertexColors: shade && !world }), S, {
-    su, sv, world, values: { pDust: dust },
-    uniforms: { tC: S.c('concrete'), tCN: S.n('concrete'), tS: S.c('sand'), tW: S.wear() },
+    su, sv, world, values: { pDust: dust * S.dirty },
+    uniforms: { tC: S.c('concrete'), tCN: S.n('concrete'), tS: S.c(S.dirt), tW: S.wear() },
     surface: `
       ${world ? `vec3 b3 = pow(abs(wn), vec3(6.0)); b3 /= b3.x + b3.y + b3.z;
       vec4 cx = vec4(wp.zy, 0.0, 0.0) / 4.0, cy = vec4(wp.xz, 0.0, 0.0) / 4.0, cz = vec4(wp.xy, 0.0, 0.0) / 4.0;

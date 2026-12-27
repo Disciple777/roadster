@@ -21,7 +21,7 @@
   const ridge = (x, z) => { let s = 0, a = 0.5, f = 1, n = 0; for (let k = 0; k < 5; k++) { const r = 1 - Math.abs(vnoise(x * f + 31, z * f - 7) * 2 - 1); s += a * r * r; n += a; f *= 2.07; a *= 0.5; } return s / n; };
   const sstep = (a, b, x) => { const t = G.clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
 
-  G.buildWild = function (game) {
+  G.buildWild = function (game, city) {
     const { scene, track: tr, Q } = game;
     const D = G.TRACK, theme = D.theme, alps = theme === 'alps', isle = theme === 'isle', fjord = theme === 'fjord', atit = theme === 'atitlan', sea = isle || fjord || atit;
     const N = tr.N, ds = tr.ds, WO = G.WALK_OUT;
@@ -142,6 +142,10 @@
             const dv = Math.hypot(x - v.x, z - v.z);
             if (dv > v.r) continue;
             let cone = v.h * Math.pow(1 - dv / v.r, 1.45) + 30 * ridge(x / 200, z / 200) * (1 - dv / v.r);
+            if (surf) { // barrancos: deep gullies the rain has cut down the sides
+              const an = Math.atan2(z - v.z, x - v.x), tw = 1.6 * fbm(x / 170, z / 170, 3), q = dv / v.r;
+              cone -= (34 * Math.pow(Math.abs(Math.sin(an * 7 + tw * 3)), 0.7) + 15 * Math.abs(Math.sin(an * 17 + tw * 5))) * sstep(0.06, 0.3, q) * (1 - sstep(0.55, 0.95, q)) * sstep(230, 330, d);
+            }
             if (dv < 60) cone -= 25 * (1 - dv / 60); // a shallow crater
             const f = sstep(15, 220, d);
             h = Math.max(h, cone * f + rh * (1 - f));
@@ -245,11 +249,16 @@
       g.setAttribute('position', new T.BufferAttribute(pos, 3));
       g.setIndex(new T.BufferAttribute(idx.subarray(0, q), 1));
       g.computeVertexNormals();
-      const ground = new T.Mesh(g, (W.landMat = surf ? G.pbrLand(surf) : landMaterial(theme)));
+      const ground = new T.Mesh(g, (W.landMat = surf ? (atit ? G.pbrHighland(surf) : G.pbrLand(surf)) : landMaterial(theme)));
       ground.receiveShadow = Q.shadows; ground.frustumCulled = false;
       scene.add(ground);
     }
-    if (sea) {
+    if (atit && surf) {
+      const time = { value: 0 }, rect = new T.Vector4(x0 - cell / 2, z0 - cell / 2, nx * cell, nz * cell);
+      const lake = new T.Mesh(new T.PlaneGeometry(20000, 20000), G.pbrLake(surf, { map: G.landMap(H, nx, nz, cell, city.sunDir), rect, sky: city.skyU, time }));
+      lake.rotation.x = -Math.PI / 2; lake.position.set((tr.minX + tr.maxX) / 2, -1.6, (tr.minZ + tr.maxZ) / 2); lake.renderOrder = 1; scene.add(lake);
+      anim.push((dt) => { time.value += dt; });
+    } else if (sea) {
       // the ocean: one big sheet, see-through enough that the turquoise shallows show
       const waveTex = G.canvasTexture(256, 256, (ctx, Wd, Ht) => {
         const r = G.rng(23); ctx.fillStyle = '#808080'; ctx.fillRect(0, 0, Wd, Ht);
@@ -522,7 +531,7 @@
       }
       const geo = new T.BufferGeometry(); geo.setAttribute('position', new T.Float32BufferAttribute(pos, 3)); geo.setIndex(idx); geo.computeVertexNormals();
       let river = null;
-      if (surf) { const time = { value: 0 }; anim.push((dt) => { time.value += dt; }); river = G.pbrRiver(surf, surf.n('sand'), time); }
+      if (surf) { const time = { value: 0 }; anim.push((dt) => { time.value += dt; }); river = G.pbrRiver(surf, surf.n(atit ? 'water' : 'sand'), time); }
       const water = new T.Mesh(geo, river || new T.MeshStandardMaterial({ color: alps ? 0x7fa8bd : 0x3a8c96, roughness: alps ? 0.3 : 0.12, metalness: 0.1, emissive: alps ? 0x0c1820 : 0x082226, side: T.DoubleSide }));
       scene.add(water);
     }
@@ -882,8 +891,81 @@
       scene.add(m); return m;
     };
     const dens = Q.cityDensity;
+    // the sculpted and textured version of a rock or plant takes over from the simple one when its files are in
+    const sculpted = (name, list, f, old = []) => {
+      if (!surf || !(surf.detail || name.startsWith('hoodoo')) || !list.length) return; // low quality: only the towers beside the road
+      const mat = G.pbrProp(surf, name);
+      surf.prop(name).then((geo) => {
+        const m = instance(geo, mat, list, f), tc = new T.Color();
+        list.forEach((c, k) => m.setColorAt(k, tc.setRGB((name === 'saguaro' ? 1.05 : 0.86) + 0.26 * G.wrap(c[3] * 17, 1), 0.86 + 0.22 * G.wrap(c[3] * 17 + 0.1, 1), 0.86 + 0.22 * G.wrap(c[3] * 29, 1))));
+        for (const o of old) scene.remove(o);
+      }, () => {});
+    };
     const offRoad = (d, pad) => d > WO + pad;
     const notChasm = (x, z) => !tr.gaps.some((g) => { const c = tr.sample(g.s0 + g.len / 2, {}); return Math.hypot(x - c.x, z - c.z) < g.len + 40; });
+    // the realistic Lake Atitlán: pines and broad-leaved trees, boulders, maize fields, coffee, maguey, bougainvillea, grass
+    function highland(trees, houses, rocks) {
+      // planted in patches of land: the ones out of sight are skipped, far ones get the light shape, and small plants vanish
+      const patches = [], V3 = new T.Vector3(); game.camera.layers.enable(2); // layer 2: too small to show in the car's paint
+      const plant = (geo, mat, list, f, a, b, { size = 480, light = null, lightAt = 170, gone = 1e9, shadow = false } = {}) => {
+        const cells = new Map(); for (const c of list) { const k = Math.floor(c[0] / size) + ',' + Math.floor(c[2] / size); if (!cells.has(k)) cells.set(k, []); cells.get(k).push(c); }
+        for (const part of cells.values()) {
+          const m = instance(geo, mat, part, f); if (b) tinted(m, part, a, b);
+          m.computeBoundingSphere(); m.frustumCulled = true; m.castShadow = shadow && Q.shadows; if (gone < 1e9) m.layers.set(2); patches.push({ m, c: m.boundingSphere.center, r: m.boundingSphere.radius, geo, light, lightAt, gone });
+        }
+      };
+      let tick = 0; const sort = () => { if (tick++ % 6) return; const cam = game.camera.position; for (const p of patches) { const d = V3.copy(p.c).sub(cam).length() - p.r; p.m.visible = d < p.gone; if (p.light) p.m.geometry = d > p.lightAt ? p.light : p.geo; } };
+      anim.push(sort);
+      const r = G.rng(4711), hi = Q.level >= 4, tint = new T.Color(), clear = (x, z, pad) => !houses.some((c) => Math.abs(c[0] - x) < pad && Math.abs(c[2] - z) < pad);
+      const tinted = (m, list, a, b) => { list.forEach((c, k) => { const h = G.wrap(c[3] * 3571, 1), g = G.wrap(c[3] * 911, 1); m.setColorAt(k, tint.setRGB(a + b * h, a + b * (0.5 * h + 0.5 * g), a + b * g)); }); return m; };
+      // trees: the ones the track always had, and more of them to fill the woods
+      const all = trees.filter((c) => clear(c[0], c[2], 8)), want = all.length + Math.round((hi ? 3600 : 900) * dens);
+      for (let k = 0; k < want * 8 && all.length < want; k++) {
+        let x, z; if (k % 3) { const p = tr.sample(r() * tr.length, {}), lat = (r() < 0.5 ? -1 : 1) * (WO + 7 + r() * r() * 330); x = p.x + p.rx * lat; z = p.z + p.rz * lat; } else { const c = all[Math.floor(r() * all.length)]; x = c[0] + (r() - 0.5) * 34; z = c[2] + (r() - 0.5) * 34; } // along the road, or next to another tree
+        const y = hAt(x, z), d = distAt(x, z), big = vnoise(x / 95, z / 95);
+        if (d < WO + 6 || y < 1.5 || y > 480 || slopeAt(x, z) > 0.85 || (k % 3 && big < 0.42) || !clear(x, z, 9) || !notChasm(x, z)) continue;
+        all.push([x, y, z, r()]);
+      }
+      const bark = G.pbrWall(surf, { color: 0x54402f, roughness: 1 }, 0.9), kinds = hi ? [['pine', 3, 120], ['pine', 8, 104], ['oak', 5, 96], ['oak', 12, 84]] : [['pine', 3, 60], ['oak', 5, 54]], mats = { pine: G.pbrLeaves(surf, 'needles'), oak: G.pbrLeaves(surf, 'leaves') };
+      kinds.forEach(([kind, seed, cards], n) => {
+        const geo = G.cardTree(kind, seed, cards), far = G.cardTree(kind, seed, kind === 'pine' ? 30 : 24, 1.75);
+        const list = all.filter((c) => Math.floor(G.wrap(c[3] * 7919, 1) * kinds.length) === n);
+        const put = (c, m) => { const h = G.wrap(c[3] * 541, 1), k = 0.62 + h * 0.62; m.compose(ps.set(c[0], c[1] - 0.3, c[2]), qq.setFromAxisAngle(up, h * 40), sc.set(k * (0.9 + 0.25 * G.wrap(h * 7, 1)), k * (0.88 + 0.3 * G.wrap(h * 13, 1)), k)); };
+        plant(geo.fol, mats[kind], list, put, 0.85, 0.45, { light: far.fol, shadow: true });
+        plant(geo.trunk, bark, list, put, 0, 0, { light: far.trunk, gone: 380, shadow: true });
+      });
+      // boulders
+      const put = (c, m) => { const k = (0.8 + c[3] * c[3] * 4) * 1.2; m.compose(ps.set(c[0], c[1] + k * 0.12, c[2]), qq.setFromEuler(eu.set((c[3] * 31 % 1 - 0.5) * 0.7, c[3] * 90, (c[3] * 57 % 1 - 0.5) * 0.7)), sc.set(k * 1.25, k * 0.95, k * 1.1)); };
+      if (surf.detail) for (let n = 0; n < 3; n++) sculpted('lava' + (n + 1), rocks.filter((c, k) => k % 3 === n), put); else instance(new T.DodecahedronGeometry(1, 1), rockMat, rocks, put);
+      // small plants
+      const spots = (count, near, far, ok = () => true) => {
+        const out = []; for (let k = 0; k < count * 4 && out.length < count; k++) {
+          const p = tr.sample(r() * tr.length, {}), lat = (r() < 0.5 ? -1 : 1) * (WO + near + r() * r() * far), x = p.x + p.rx * lat, z = p.z + p.rz * lat, y = hAt(x, z);
+          if (distAt(x, z) > WO + 1 && y > 0.8 && slopeAt(x, z) < 0.7 && clear(x, z, 5) && notChasm(x, z) && ok(x, z)) out.push([x, y, z, r()]);
+        } return out;
+      };
+      const plants = (name, list, w, h, a = 0.8, b = 0.4, cards = 3) => {
+        if (!list.length) return; const mat = G.pbrLeaves(surf, name, false);
+        plant(G.plantCards(cards, w, h), mat, list, (c, mm) => { const k = 0.6 + c[3] * 0.8; mm.compose(ps.set(c[0], c[1] - 0.06, c[2]), qq.setFromAxisAngle(up, c[3] * 50), sc.set(k, k * (0.8 + 0.4 * G.wrap(c[3] * 13, 1)), k)); }, a, b, { size: hi ? 260 : 420, gone: h * (hi ? 230 : 110), shadow: Q.level >= 5 && h > 1.2 });
+      };
+      const few = dens * (hi ? 1 : 0.4);
+      plants('tuft', spots(Math.round(7000 * few), 1.4, 60), 1.0, 0.62, 0.85, 0.5);
+      plants('bush', spots(Math.round(1700 * few), 3, 130, (x, z) => vnoise(x / 40, z / 40) > 0.45), 2.3, 1.9);
+      plants('agave', spots(Math.round(420 * few), 2, 70), 2.1, 1.35, 0.85, 0.3);
+      const garden = []; for (const c of houses) for (let k = 0; k < 3; k++) { const a = r() * 6.283, x = c[0] + Math.cos(a) * 7.5, z = c[2] + Math.sin(a) * 7.5; if (distAt(x, z) > WO + 3 && hAt(x, z) > 0.5 && !houses.some((o) => o !== c && Math.hypot(o[0] - x, o[2] - z) < 6)) garden.push([x, hAt(x, z), z, r()]); }
+      plants('bougain', garden, 2.8, 2.3, 0.85, 0.3);
+      // milpa: maize in rows on the flatter ground
+      const maize = []; for (let k = 0, f = 0; k < 400 && f < Math.round(46 * few); k++) {
+        const s = r() * tr.length, sg = r() < 0.5 ? -1 : 1, w = 8 + Math.floor(r() * 9), lat0 = WO + 6 + r() * 34, p = tr.sample(s, {}), mx = p.x + p.rx * sg * (lat0 + w), mz = p.z + p.rz * sg * (lat0 + w);
+        if (hAt(mx, mz) < 2 || slopeAt(mx, mz) > 0.28) continue; f++;
+        for (let a = 0; a < 15; a++) for (let b = 0; b < w; b++) {
+          const x = p.x + p.rx * sg * (lat0 + b * 1.5) + p.tx * (a * 1.15 + r() * 0.3), z = p.z + p.rz * sg * (lat0 + b * 1.5) + p.tz * (a * 1.15 + r() * 0.3);
+          if (r() < 0.93 && distAt(x, z) > WO + 4 && hAt(x, z) > 1.5 && slopeAt(x, z) < 0.4 && clear(x, z, 6) && notChasm(x, z)) maize.push([x, hAt(x, z), z, r()]);
+        }
+      }
+      plants('maize', maize, 1.7, 2.2, 0.8, 0.45, 2);
+    }
+
     if (isle) {
       // palms: a bent trunk and a crown of drooping fronds (alpha-cut leaflets)
       const frondTex = G.canvasTexture(128, 256, (ctx, Wd, Ht) => {
@@ -965,16 +1047,6 @@
       const cm = instance(ADDONS.mergeGeometries(sag), new T.MeshStandardMaterial({ color: 0x40663a, roughness: 0.85 }), cactus, (c, m) => {
         const k = 0.7 + c[3] * 0.7; m.compose(ps.set(c[0], c[1] - 0.2, c[2]), qq.setFromAxisAngle(up, c[3] * 20), sc.set(k, k, k));
       });
-      // the sculpted and textured version of a rock or plant takes over from the simple one when its files are in
-      const sculpted = (name, list, f, old = []) => {
-        if (!surf || !(surf.detail || name.startsWith('hoodoo')) || !list.length) return; // low quality: only the towers beside the road
-        const mat = G.pbrProp(surf, name);
-        surf.prop(name).then((geo) => {
-          const m = instance(geo, mat, list, f), tc = new T.Color();
-          list.forEach((c, k) => m.setColorAt(k, tc.setRGB((name === 'saguaro' ? 1.05 : 0.86) + 0.26 * G.wrap(c[3] * 17, 1), 0.86 + 0.22 * G.wrap(c[3] * 17 + 0.1, 1), 0.86 + 0.22 * G.wrap(c[3] * 29, 1))));
-          for (const o of old) scene.remove(o);
-        }, () => {});
-      };
       sculpted('saguaro', cactus, (c, m) => { const k = 0.7 + c[3] * 0.7; m.compose(ps.set(c[0], c[1] - 0.1, c[2]), qq.setFromAxisAngle(up, c[3] * 20), sc.set(k, k * (0.85 + 0.3 * G.wrap(c[3] * 7, 1)), k)); }, [cm]);
       // boulders
       const rocks = placeScatter(Math.round(420 * dens), (x, z, d, y) => offRoad(d, 3) && d < 600);
@@ -1134,7 +1206,7 @@
       const tc = new T.Color();
       species.forEach((sp, k) => {
         const list = bySp[k];
-        if (!list.length) return;
+        if (!list.length || (atit && surf)) return; // the realistic lake has its own trees: highland() below
         const place = (c, m) => {
           const h = G.wrap(c[3] * 7919, 1), sc0 = (k === 2 ? 0.7 : 0.75) + h * 0.7;
           m.compose(ps.set(c[0], c[1] - 0.4, c[2]), qq.setFromAxisAngle(up, h * 40), sc.set(sc0, sc0 * (0.9 + G.wrap(h * 13, 1) * 0.3), sc0));
@@ -1148,6 +1220,7 @@
       // highland pueblo houses (Panajachel, San Juan, Santiago): painted cinder-block walls with a darker band along the
       // bottom, a wooden door and barred windows; tin shed roofs, clay-tile roofs, or a second storey of bare block
       // under a flat slab with the rebar still sticking up for the next floor and a black water tank on top
+      const wall = (o, much) => (surf ? G.pbrWall(surf, o, much) : new T.MeshStandardMaterial(o));
       const pueblo = (ch) => {
         const rough = (ctx, W, H, a, n) => { for (let k = 0; k < n; k++) { ctx.fillStyle = `rgba(${R() < 0.5 ? '0,0,0' : '255,255,255'},${a * R()})`; ctx.fillRect(R() * W, R() * H, 2 + R() * 5, 2 + R() * 5); } };
         const win = (ctx, x, y, w, h) => {
@@ -1216,14 +1289,14 @@
         const _qt = new T.Quaternion(), _ax = new T.Vector3(), _o = new T.Vector3();
         const box = new T.BoxGeometry(1, 1, 1).translate(0, 0.5, 0);
         // ground floor walls, painted
-        const wm = instance(box, new T.MeshStandardMaterial({ map: facade, roughness: 0.92 }), ch, (c, m, k) => { const f = info[k]; place(c, m, 0, -0.6, 0, f.w, H1 + 0.6, f.d); });
+        const wm = instance(box, wall({ map: facade, roughness: 0.92 }), ch, (c, m, k) => { const f = info[k]; place(c, m, 0, -0.6, 0, f.w, H1 + 0.6, f.d); });
         ch.forEach((c, k) => wm.setColorAt(k, tcol.set(info[k].col))); wm.instanceColor.needsUpdate = true;
         // second storeys: bare block, or painted to match on the better-off houses
         const two = ch.filter((c, k) => info[k].type === 'two'), ti = two.map((c) => info[ch.indexOf(c)]);
         if (two.length) {
-          const um = instance(box, new T.MeshStandardMaterial({ map: block, roughness: 0.95 }), two, (c, m, k) => { const f = ti[k]; place(c, m, 0, H1, 0, f.w, 2.8, f.d); });
+          const um = instance(box, wall({ map: block, roughness: 0.95 }), two, (c, m, k) => { const f = ti[k]; place(c, m, 0, H1, 0, f.w, 2.8, f.d); });
           two.forEach((c, k) => um.setColorAt(k, tcol.set(ti[k].up ? 0xffffff : ti[k].col).lerp(tcol.clone().set(0xffffff), ti[k].up ? 0 : 0.35))); um.instanceColor.needsUpdate = true;
-          const slab = new T.MeshStandardMaterial({ color: 0x8f8b84, roughness: 0.95 });
+          const slab = wall({ color: 0x8f8b84, roughness: 0.95 });
           instance(box, slab, two, (c, m, k) => { const f = ti[k]; place(c, m, 0, H1 + 2.8, 0, f.w + 0.4, 0.22, f.d + 0.4); });
           instance(box, slab, two, (c, m, k) => { const f = ti[k]; place(c, m, 0, H1 - 0.1, 0, f.w + 0.3, 0.2, f.d + 0.3); }); // the floor slab edge
           // rebar at the corners for the next floor, and a black water tank
@@ -1236,7 +1309,7 @@
         // tin shed roofs, sloping back, on the one-storey houses
         const tin = ch.filter((c, k) => info[k].type === 'tin'), tn = tin.map((c) => info[ch.indexOf(c)]);
         if (tin.length) {
-          const rm = instance(new T.BoxGeometry(1, 1, 1), new T.MeshStandardMaterial({ map: corr, roughness: 0.55, metalness: 0.45 }), tin,
+          const rm = instance(new T.BoxGeometry(1, 1, 1), wall({ map: corr, roughness: 0.55, metalness: 0.45 }, 0.4), tin,
             (c, m, k) => { const f = tn[k]; place(c, m, 0, H1 + 0.25, 0, f.w + 0.9, 0.07, f.d + 1.1, 0.16); });
           tin.forEach((c, k) => rm.setColorAt(k, tcol.setRGB(0.75 + 0.25 * G.wrap(c[3] * 53, 1), 0.72 + 0.2 * G.wrap(c[3] * 53, 1), 0.7 + 0.2 * G.wrap(c[3] * 53, 1)))); rm.instanceColor.needsUpdate = true;
           instance(box, new T.MeshStandardMaterial({ color: 0x5a3a22, roughness: 0.9 }), tin, (c, m, k) => { const f = tn[k]; place(c, m, 0, H1, 0, f.w, 0.35, f.d); }); // timber wall plate
@@ -1246,7 +1319,7 @@
         if (tl.length) {
           // a triangular prism, ridge along the width, apex up, base 1.73 wide and 0.5 below the centre
           const g = new T.CylinderGeometry(1, 1, 1, 3, 1).rotateZ(Math.PI / 2).rotateX(-Math.PI / 2);
-          instance(g, new T.MeshStandardMaterial({ map: tiles, roughness: 0.85 }), tl, (c, m, k) => { const f = tt[k]; place(c, m, 0, H1 - 0.05 + f.d * 0.11, 0, f.w + 0.8, f.d * 0.22, (f.d + 1.0) / 1.73); });
+          instance(g, wall({ map: tiles, roughness: 0.85 }, 0.4), tl, (c, m, k) => { const f = tt[k]; place(c, m, 0, H1 - 0.05 + f.d * 0.11, 0, f.w + 0.8, f.d * 0.22, (f.d + 1.0) / 1.73); });
         }
       };
       // a village of chalets round the start
@@ -1268,7 +1341,7 @@
         W.chaletWin = instance(new T.BoxGeometry(1, 1, 1), winM, ch, (c, m, k) => { const [w, h, d2] = sizes[k]; m.compose(ps.set(c[0], c[1] + h * 0.45, c[2]), qq.setFromAxisAngle(up, c[4]), sc.set(w * 0.7, 1.1, d2 + 0.08)); });
       }
       const rocks = placeScatter(Math.round(260 * dens), (x, z, d, y) => offRoad(d, 3) && d < 500 && (!fjord || y > -1));
-      instance(new T.DodecahedronGeometry(1, 0), rockMat, rocks, (c, m) => {
+      if (atit && surf) highland(kept, ch, rocks); else instance(new T.DodecahedronGeometry(1, 0), rockMat, rocks, (c, m) => {
         const k = 1 + c[3] * c[3] * 5; m.compose(ps.set(c[0], c[1] + k * 0.2, c[2]), qq.setFromEuler(eu.set(c[3] * 3, c[3] * 9, c[3] * 5)), sc.set(k * 1.3, k, k * 1.1));
       });
     }
@@ -1305,17 +1378,19 @@
         }
       });
       // clouds that cling to the volcano summits
-      const cloudM = new T.SpriteMaterial({ map: G.softSprite(), color: 0xffffff, transparent: true, depthWrite: false, opacity: 0.75, fog: false });
+      const cloudM = new T.SpriteMaterial({ map: surf ? Object.assign(surf.c('cloud'), { wrapS: T.ClampToEdgeWrapping, wrapT: T.ClampToEdgeWrapping }) : G.softSprite(), color: 0xffffff, transparent: true, depthWrite: false, opacity: surf ? 0.85 : 0.75, fog: false });
       const clouds = [];
       for (const v of VOLC) for (let j = 0; j < 7; j++) {
         const c = new T.Sprite(cloudM); scene.add(c);
         clouds.push([c, v, R() * 6.3, 0.7 + R() * 0.25, 140 + R() * 160, hAt(v.x, v.z)]);
       }
+      const lit = () => { const h = city.skyU.uHor.value, L = Math.max(h.r, h.g, h.b), k = (v) => Math.min(1, (L + v) * 0.62); cloudM.color.setRGB(k(h.r), k(h.g), k(h.b)); }; // as bright as the time of day
       anim.push((dt, t) => {
+        if (surf) lit();
         for (const [c, v, ph, hf, sz, top] of clouds) {
           const a = ph + t * 0.01;
           c.position.set(v.x + Math.cos(a) * v.r * 0.35, top * hf + Math.sin(t * 0.05 + ph) * 15, v.z + Math.sin(a) * v.r * 0.35);
-          c.scale.set(sz, sz * 0.4, 1);
+          c.scale.set(surf ? sz * 1.7 : sz, sz * (surf ? 0.95 : 0.4), 1);
         }
       });
     }

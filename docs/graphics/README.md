@@ -1,6 +1,6 @@
 # Realistic graphics: how a track gets them
 
-The Canyon was the first ([canyon.md](canyon.md): what was made, numbers, before/after pictures). This page is the process,
+Done: the Canyon ([canyon.md](canyon.md)) and Lake Atitlán ([atitlan.md](atitlan.md)), each with what was made, numbers and before/after pictures. This page is the process,
 to repeat for the next tracks. The textures are made in ArtCraft: **MaterialCraft** for surfaces that tile (rock, sand, road,
 concrete, plants) and **TextureCraft** for single objects (boulders, rock towers, cactus). Both are driven through MCP by scripts,
 so everything can be remade or changed by editing a script and running it again. Nothing about driving, collisions or lap times changes.
@@ -12,17 +12,18 @@ so everything can be remade or changed by editing a script and running it again.
 1. **Before pictures.** Add the track to `VIEWS` (and `FLY` for the video) in `tools/gfx_shots.mjs`, then
    `node tools/gfx_shots.mjs --track <track> --out <before>`. Later on, "before" can be made again from the last old commit:
    `git worktree add <folder> <commit>` and add `--root <folder>`.
-2. **Materials.** Copy `tools/materials/canyon.mjs` to `<track>.mjs`, change the recipes and the `canyon/` output paths, then
+2. **Materials.** Start from `tools/materials/atitlan.mjs` (it borrows the shared parts from `canyon.mjs`), change the recipes and the track name on the last line, then
    `node tools/materials/<track>.mjs --size 2048`. Use `--only cliff --size 512` while designing. Look at the picture after each change.
    `asphalt`, `concrete` and `wear` can be reused as they are, with other colours.
 3. **Objects** (if the track needs any). `blender -b -P tools/materials/canyon_props.py -- <out>` sculpts each one, makes a light
-   version and bakes the detail; `node tools/materials/canyon_props.mjs` layers the rock, dirt, worn edges and dust in TextureCraft.
+   version and bakes the detail; `node tools/materials/canyon_props.mjs --track <track>` layers the rock, dirt, worn edges and dust in TextureCraft.
 4. **Pack.** `python tools/materials/pack.py <track>` writes `textures/<track>/2k`, `/1k` and the light meshes.
    It prints each material's average colour: that goes in step 5.
 5. **Turn it on.** Add the track to `SETS` in `js/pbr.js` (name: average colour, shown until the file arrives). That alone switches the
    track's road, walls and sky. Raise `V` there whenever the files change, or browsers keep the old ones.
-   What is written for the desert and needs its own version: `G.pbrLand` (which material goes where), `G.pbrRiver`, the mesa skyline
-   in `js/city.js`, and in `js/wild.js` the rocks, plants and arch.
+   Add its loose dirt to `DIRT` and see-through plants to `CARDS` there too. What needs its own version per track: the land shader
+   (`G.pbrLand` desert, `G.pbrHighland` green hills), water (`G.pbrRiver`, `G.pbrLake`), the skyline in `js/city.js`, and in `js/wild.js` the
+   rocks and plants. Ready to reuse from `js/lake.js`: trees (`G.cardTree`, `G.pbrLeaves`), painted walls (`G.pbrWall`), the mirror lake.
    Contact shadows and haze: add the track to `AIR` in `js/air.js` (height of the ground, how thick, dust colour). Look at it at sunset too.
 6. **Check.** After pictures with the same command. Then `--time` before and after, one run at a time; `--quality low` and `medium`
    for phones; another track, to see that it has not changed (moving traffic alone makes City and Highway differ by up to 5%).
@@ -39,7 +40,7 @@ so everything can be remade or changed by editing a script and running it again.
 | Editable MaterialCraft files | `tools/materials/sources/<track>/*.sbs` |
 | Editable TextureCraft files (about 70 MB each, not in git) | `Documents/ArtCraft/Agents/TextureCraft/<track>/*.tcraft` |
 | What the game loads | `textures/<track>/` |
-| Shaders | `js/pbr.js` |
+| Shaders | `js/pbr.js`, `js/lake.js` |
 
 `_c.webp` is colour. `_n.webp` is packed: red and green are the bumps, blue is the roughness. `wear.webp`: red cracks, green blotches,
 blue streaks, laid over everything at a larger scale so the repeats don't show.
@@ -63,6 +64,10 @@ blue streaks, laid over everything at a larger scale so the repeats don't show.
 - MaterialCraft has no ready-made noise nodes. `Fn` in the kit writes noise and cells as maths in a Pixel processor. Those are slow: make one
   small tile, then repeat and layer it with the normal nodes.
 - The app recalculates after every edit. Send the graph in batches (256 steps at most): 65 s became 7.5 s.
+- One pixel program can hold 4096 steps: split many leaves or needles over several and lay them on each other (`sprig` in `atitlan.mjs`).
+- The exports are big (about 45 MB a surface at 2048) and go to C:. When that disk is full the export fails with "os error 112".
+  After packing, the PNGs can go (the `.sbs` files and the script make them again). Set `TEMP` to a folder on D: and use `--out` there when filming.
+- TextureCraft's `--preview` picture can hang without a window. Leave it out; the textures are exported before it.
 - Give colours in linear light (`lin()`), or they come out pale. Keep warp between 0.1 and 1.1, or rock turns into brain coral.
 
 **In the game**
@@ -73,6 +78,11 @@ blue streaks, laid over everything at a larger scale so the repeats don't show.
 - One impossible value in a bump calculation spreads through the glow effect into a big black patch. `js/pbr.js` guards against it.
 - Effects that need depth should share one pass and read the depth the scene already left (`js/air.js`). Read it at exact pixel centres,
   or flat surfaces get stripes.
+- Compare road markings with the old picture: the yellow line between two directions of traffic was missed at first.
+- A land shader with many materials should only read the ones each spot shows (`textureGrad` inside `if`): 4.4 ms became 2.4 ms.
+- Plant in patches so what is out of sight is skipped, but not too small: 780 extra objects cost 3 ms of processor time. About 480 m for trees and 260 m
+  for plants works. Time Medium as well, because it can be slower than High.
+- Things with a fixed colour that ignore the light (cloud pictures) must follow the time of day. Look at night too.
 - The sky and the shape of large objects matter as much as the textures: the arch only looked like rock once its outline was rough.
 
 ## What effects cost
@@ -83,6 +93,7 @@ Canyon, ultra, 1920x1080, GTX 970, added to each frame. Those marked * are quick
 | --- | --- |
 | Live car reflections, all six sides at once | 15.2 ms per refresh (about 7.6 ms per frame at every second frame). Now one side per frame |
 | Planar reflection at half resolution* | 6.4 ms, only where the mirror is in view |
+| Mirror lake that follows rays over a height picture (`G.pbrLake`) | too small to measure |
 | Contact shadows, haze and sun rays (`js/air.js`), all together | 1.2 ms |
 | Ready-made ambient occlusion (GTAO, 8 samples)*, not used: it draws the scene again | 3 ms (3.8 ms on medium), the same at half resolution |
 | Bloom | 1.1 ms |
