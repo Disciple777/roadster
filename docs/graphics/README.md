@@ -23,6 +23,7 @@ so everything can be remade or changed by editing a script and running it again.
    track's road, walls and sky. Raise `V` there whenever the files change, or browsers keep the old ones.
    What is written for the desert and needs its own version: `G.pbrLand` (which material goes where), `G.pbrRiver`, the mesa skyline
    in `js/city.js`, and in `js/wild.js` the rocks, plants and arch.
+   Contact shadows and haze: add the track to `AIR` in `js/air.js` (height of the ground, how thick, dust colour). Look at it at sunset too.
 6. **Check.** After pictures with the same command. Then `--time` before and after, one run at a time; `--quality low` and `medium`
    for phones; another track, to see that it has not changed (moving traffic alone makes City and Highway differ by up to 5%).
 7. **Pictures and video for posts.** `python tools/materials/compare.py <before> <after> docs/graphics/<track> --post <view,view>`, and
@@ -50,7 +51,7 @@ blue streaks, laid over everything at a larger scale so the repeats don't show.
 | potato | the old look |
 | low | 1k colour textures, sculpted rock towers |
 | medium (phones) | adds bumps and shine, all the sculpted rocks and cactus, plants |
-| high, ultra | 2k textures and a second, larger layer that hides the repeats |
+| high, ultra | 2k textures, a second, larger layer that hides the repeats, contact shadows and haze |
 
 ## Lessons
 
@@ -70,6 +71,8 @@ blue streaks, laid over everything at a larger scale so the repeats don't show.
 - New shaders compile the first time they are seen, and that froze the first frame for 7 s. `G.warmSurfaces` now waits for the files and
   compiles everything behind the loading screen. Materials that differ only in numbers must share one shader (pass `values`).
 - One impossible value in a bump calculation spreads through the glow effect into a big black patch. `js/pbr.js` guards against it.
+- Effects that need depth should share one pass and read the depth the scene already left (`js/air.js`). Read it at exact pixel centres,
+  or flat surfaces get stripes.
 - The sky and the shape of large objects matter as much as the textures: the arch only looked like rock once its outline was rough.
 
 ## What effects cost
@@ -80,7 +83,8 @@ Canyon, ultra, 1920x1080, GTX 970, added to each frame. Those marked * are quick
 | --- | --- |
 | Live car reflections, all six sides at once | 15.2 ms per refresh (about 7.6 ms per frame at every second frame). Now one side per frame |
 | Planar reflection at half resolution* | 6.4 ms, only where the mirror is in view |
-| Screen-space ambient occlusion (GTAO, 8 samples)* | 3 ms (3.8 ms on medium), the same at half resolution |
+| Contact shadows, haze and sun rays (`js/air.js`), all together | 1.2 ms |
+| Ready-made ambient occlusion (GTAO, 8 samples)*, not used: it draws the scene again | 3 ms (3.8 ms on medium), the same at half resolution |
 | Bloom | 1.1 ms |
 | Volumetric fog, 24 steps at half resolution* | 1.1 ms |
 | Shadow map | 0.5 ms |

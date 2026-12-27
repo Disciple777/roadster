@@ -258,6 +258,8 @@
       c.setPixelRatio(r.getPixelRatio());
       c.setSize(window.innerWidth, window.innerHeight);
       c.addPass(new RenderPass(this.scene, this.camera));
+      const air = G.airFor(G.TRACK.theme, Q); // contact shadows and haze (js/air.js)
+      if (air) { this.airPass = new G.AirPass(this, air); c.addPass(this.airPass); }
       // glow only from things that emit light (lamps, neon, headlights, jets): the threshold sits above anything a
       // lit surface or a wet-road reflection reaches, and the halo is kept small and soft
       this.bloom = new UnrealBloomPass(new T.Vector2(window.innerWidth, window.innerHeight), 0.22, 0.18, 1.35);
@@ -1904,6 +1906,7 @@
         }
         grp.visible = true; sm.autoUpdate = au;
       }
+      if (this.airPass) this.airPass.enabled = !this.perf.look.noAir && !this.chalRun;
       if (this.composer) this.composer.render(); else this.renderer.render(this.scene, this.camera);
     }
   }

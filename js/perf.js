@@ -9,11 +9,11 @@
   // 1 to 3 apply at once; from 4 on the track is built with the next lower GRAPHICS setting, which needs a reload
   const LEVELS = [
     { res: 1, puffs: 1 },
-    { res: 0.85, puffs: 0.8, noRefl: true, noBlur: true },
-    { res: 0.7, puffs: 0.5, noRefl: true, noBlur: true, noGlow: true },
-    { res: 0.55, puffs: 0.35, noRefl: true, noBlur: true, noGlow: true },
-    { res: 0.7, puffs: 0.5, noRefl: true, noBlur: true, noGlow: true, down: 1 },
-    { res: 0.6, puffs: 0.35, noRefl: true, noBlur: true, noGlow: true, down: 2 },
+    { res: 0.85, puffs: 0.8, noRefl: true, noAir: true, noBlur: true },
+    { res: 0.7, puffs: 0.5, noRefl: true, noAir: true, noBlur: true, noGlow: true },
+    { res: 0.55, puffs: 0.35, noRefl: true, noAir: true, noBlur: true, noGlow: true },
+    { res: 0.7, puffs: 0.5, noRefl: true, noAir: true, noBlur: true, noGlow: true, down: 1 },
+    { res: 0.6, puffs: 0.35, noRefl: true, noAir: true, noBlur: true, noGlow: true, down: 2 },
   ];
   const SLOW = 45, GOOD = 50, WINDOW = 6000, SETTLE = 4000; // frames per second; milliseconds
 
@@ -105,6 +105,7 @@
       el.checked = this.S.on;
       if (this.S.on) {
         f.push('resolution ' + Math.round(o.res * 100) + '%'); if (this.game.reflRT) f.push('no live reflections on the car');
+        if (this.game.airPass && o.noAir) f.push('no contact shadows or haze');
         if (this.game.bloom && o.noGlow) f.push('no glow'); if (o.puffs < 1) f.push('less smoke');
         if (this.tier() !== q) f.push(`track detail ${NAMES[this.tier()]} instead of ${NAMES[q]}`);
       }
