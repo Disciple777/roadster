@@ -682,7 +682,8 @@
         roadMat.roughness = 1.0;
         roadMat.envMapIntensity = 1.4;
       }
-      const road = new T.Mesh(this.ribbon(-G.ROAD_HALF, 0.0, G.ROAD_HALF, 0.0, roadTile), roadMat);
+      const surf = G.surfaces(G.TRACK.theme, Q); // realistic textures, on the tracks that have them
+      const road = new T.Mesh(this.ribbon(-G.ROAD_HALF, 0.0, G.ROAD_HALF, 0.0, roadTile), surf ? G.pbrRoad(surf, roadMask(), 2 * G.ROAD_HALF, roadTile) : roadMat);
       road.receiveShadow = true;
       group.add(road);
 
@@ -695,8 +696,8 @@
         for (let k = 0; k <= 4; k++) { ctx.beginPath(); ctx.moveTo(0, k * H / 4); ctx.lineTo(W, k * H / 4); ctx.stroke(); }
         ctx.beginPath(); ctx.moveTo(W / 2, 0); ctx.lineTo(W / 2, H); ctx.stroke();
       }, { repeat: true });
-      const walkMat = new T.MeshStandardMaterial({ map: walkTex, roughness: 0.9, vertexColors: true });
-      const curbMat = new T.MeshStandardMaterial({ color: 0x8a8a8e, roughness: 0.8, side: T.DoubleSide, vertexColors: true });
+      const walkMat = surf ? G.pbrConcrete(surf, { su: G.WALK_OUT - G.ROAD_HALF, sv: 8, dust: 0.75 }) : new T.MeshStandardMaterial({ map: walkTex, roughness: 0.9, vertexColors: true });
+      const curbMat = surf ? G.pbrConcrete(surf, { su: 0.16, sv: 8 }) : new T.MeshStandardMaterial({ color: 0x8a8a8e, roughness: 0.8, side: T.DoubleSide, vertexColors: true });
       for (const sg of [1, -1]) {
         const RH = G.ROAD_HALF, WO = G.WALK_OUT;
         const top = this.ribbon(sg > 0 ? RH : -WO, 0.16, sg > 0 ? WO : -RH, 0.16, 8);
@@ -747,7 +748,8 @@
     // concrete: parapets, deck slabs and their edges, pillars under the high parts, and the footbridges
     buildDecks(group, Q) {
       const WO = G.WALK_OUT, N = this.N;
-      const conc = new T.MeshStandardMaterial({ color: 0x74767c, roughness: 0.88, side: T.DoubleSide, vertexColors: true });
+      const surf = this.wild && G.surfaces(G.TRACK.theme, Q);
+      const conc = surf ? G.pbrConcrete(surf, { su: 1, sv: 8, dust: 0.45 }) : new T.MeshStandardMaterial({ color: 0x74767c, roughness: 0.88, side: T.DoubleSide, vertexColors: true });
       const under = new T.MeshStandardMaterial({ color: 0x3a3b40, roughness: 0.95, side: T.DoubleSide });
       const glow = new T.MeshBasicMaterial({ color: new T.Color(0.25, 1.6, 3.2), side: T.DoubleSide, toneMapped: false });
       for (const sg of [1, -1]) {
@@ -794,6 +796,18 @@
         group.add(g);
       }
     }
+  }
+
+  // where the paint and the tyre tracks go, for G.pbrRoad: R paint, G tyre wear
+  function roadMask() {
+    return G.canvasTexture(1024, 512, (ctx, W, H) => {
+      const RH = G.ROAD_HALF, X = (lat) => (lat + RH) / (2 * RH) * W, lw = G.LANE_W / 2, all = G.LANES, lo = Math.min(...all) - lw, hi = Math.max(...all) + lw;
+      ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H); ctx.globalCompositeOperation = 'lighter';
+      for (const l of all) for (const o of [-0.8, 0.8]) { const g = ctx.createLinearGradient(X(l + o) - 34, 0, X(l + o) + 34, 0); g.addColorStop(0, '#000'); g.addColorStop(0.5, '#0d0'); g.addColorStop(1, '#000'); ctx.fillStyle = g; ctx.fillRect(X(l + o) - 34, 0, 68, H); }
+      ctx.fillStyle = '#f00'; ctx.fillRect(X(lo), 0, X(lo + 0.16) - X(lo), H); ctx.fillRect(X(hi - 0.16), 0, X(hi) - X(hi - 0.16), H);
+      const dash = (a) => { for (let k = 1; k < a.length; k++) ctx.fillRect(X((a[k] + a[k - 1]) / 2) - 4, 0, 8, H / 3); };
+      dash([...G.LANES_FWD].sort((a, b) => a - b)); dash([...G.LANES_ONC].sort((a, b) => a - b));
+    }, { repeat: true, srgb: false });
   }
 
   const DECK = 1.4; // deck slab depth under the road surface

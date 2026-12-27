@@ -58,12 +58,14 @@
       uniforms: {
         uZen: { value: new T.Color(tod.zenith) }, uHor: { value: new T.Color(tod.horizon) },
         uGlow: { value: new T.Color(tod.glow) }, uSun: { value: new T.Vector3(...tod.sunDir).normalize() },
-        uStars: { value: tod.stars }, uTime: { value: 0 }, uNight: { value: tod.stars },
+        uReal: { value: G.surfaces(G.TRACK.theme, Q) ? 1 : 0 }, uStars: { value: tod.stars }, uTime: { value: 0 }, uNight: { value: tod.stars },
       },
       vertexShader: `varying vec3 vDir; void main(){ vDir = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); gl_Position.z = gl_Position.w; }`,
       fragmentShader: `
-        uniform vec3 uZen, uHor, uGlow, uSun; uniform float uStars, uTime, uNight; varying vec3 vDir;
+        uniform vec3 uZen, uHor, uGlow, uSun; uniform float uStars, uTime, uNight, uReal; varying vec3 vDir;
         float h31(vec3 p){ p = fract(p*0.3183099+.1); p *= 17.0; return fract(p.x*p.y*p.z*(p.x+p.y+p.z)); }
+        float cn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f); vec2 e = vec2(1.0, 0.0); return mix(mix(h31(vec3(i, 1.0)), h31(vec3(i+e, 1.0)), f.x), mix(h31(vec3(i+e.yx, 1.0)), h31(vec3(i+e.xx, 1.0)), f.x), f.y); }
+        float cf(vec2 p){ float s = 0.0, a = 0.5; for (int i = 0; i < 6; i++) { s += a * cn(p); p = mat2(1.6, 1.2, -1.2, 1.6) * p; a *= 0.5; } return s; }
         void main(){
           vec3 d = normalize(vDir);
           float y = d.y;
@@ -73,6 +75,15 @@
           if (uNight > 0.5) {
             col += vec3(0.6,0.7,1.0) * pow(sd, 400.0) * 0.6;
             col += vec3(1.0) * smoothstep(0.9994, 0.9997, sd) * 2.5;
+          } else if (uReal > 0.5) { // a real sky: white glare round the sun, thin high cloud
+            col = mix(col, col * vec3(0.86, 0.95, 1.06), smoothstep(0.1, 0.6, y));
+            if (y > 0.0) {
+              vec2 q = d.xz / (y + 0.16) * 1.15 + uTime * 0.0025;
+              float c = cf(q * vec2(0.8, 1.7) + cf(q * 1.3) * 1.4), t = smoothstep(0.5, 0.86, c) * smoothstep(0.0, 0.2, y);
+              col = mix(col, (mix(uHor, vec3(1.0), 0.7)) * (0.92 + 0.35 * pow(sd, 6.0)), t * 0.72);
+            }
+            col += vec3(1.0, 0.93, 0.8) * (pow(sd, 24.0) * 0.22 + pow(sd, 350.0) * 0.8);
+            col += vec3(1.0,0.92,0.78) * smoothstep(0.9990, 0.9995, sd) * 6.0;
           } else {
             col += vec3(1.0,0.6,0.3) * pow(sd, 8.0) * 0.7;
             col += vec3(1.0,0.85,0.6) * smoothstep(0.9990, 0.9995, sd) * 6.0;
@@ -579,15 +590,16 @@
 
     // ---------- distant mountains silhouette ring (sunset reads better) ----------
     {
-      const segs = 96, pos = [], idx = [];
+      const mesas = !!G.surfaces(G.TRACK.theme, Q) && G.TRACK.theme === 'canyon', segs = mesas ? 480 : 96, pos = [], idx = [];
       for (let i = 0; i <= segs; i++) {
         const a = (i / segs) * Math.PI * 2, rr = 2200;
-        const hgt = (60 + 90 * Math.abs(Math.sin(a * 3.0 + 1.0)) + 50 * Math.abs(Math.sin(a * 7.3)) + R() * 20) * (G.TRACK.theme === 'alps' || G.TRACK.theme === 'fjord' ? 2.6 : G.TRACK.theme === 'atitlan' ? 2.0 : G.TRACK.theme === 'isle' ? 0 : 1); // isle: open ocean to the horizon
+        let hgt = (60 + 90 * Math.abs(Math.sin(a * 3.0 + 1.0)) + 50 * Math.abs(Math.sin(a * 7.3)) + R() * 20) * (G.TRACK.theme === 'alps' || G.TRACK.theme === 'fjord' ? 2.6 : G.TRACK.theme === 'atitlan' ? 2.0 : G.TRACK.theme === 'isle' ? 0 : 1); // isle: open ocean to the horizon
+        if (mesas) { hgt = 26; for (const [f, o, h] of [[5, 0.4, 118], [9, 1.9, 82], [14, 4.1, 56]]) hgt = Math.max(hgt, h * Math.pow(G.clamp((Math.sin(a * f + o) + 0.35 * Math.sin(a * f * 3.7 + o)) * 3.2 - 0.5, 0, 1), 0.7) + 4 * Math.sin(a * 41 + o) + 3 * Math.sin(a * 97)); }
         pos.push(Math.cos(a) * rr, -10, Math.sin(a) * rr, Math.cos(a) * rr, hgt, Math.sin(a) * rr);
         if (i < segs) { const k = i * 2; idx.push(k, k + 2, k + 1, k + 1, k + 2, k + 3); }
       }
       const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(pos, 3)); g.setIndex(idx);
-      const mtn = new T.Mesh(g, new T.MeshBasicMaterial({ color: new T.Color(tod.horizon).multiplyScalar(0.25), side: T.DoubleSide, fog: false }));
+      const mtn = new T.Mesh(g, new T.MeshBasicMaterial({ color: (city.mtnTint = (t, c) => mesas ? c.set(t.fog).lerp(new T.Color(0x9a6a56).multiplyScalar(t.stars ? 0.08 : 1), 0.5) : c.set(t.horizon).multiplyScalar(0.25))(tod, new T.Color()), side: T.DoubleSide, fog: false }));
       city.mtnMat = mtn.material;
       mtn.position.set((track.minX + track.maxX) / 2, 0, (track.minZ + track.maxZ) / 2);
       scene.add(mtn);
@@ -622,7 +634,7 @@
       if (city.wild) city.wild.setTod(t, name);
       city.poolMat.color.setRGB(1.0, 0.86, 0.68).multiplyScalar(t.lampPool);
       if (city.coneMat) city.coneMat.uniforms.uI.value = t.stars ? 0.06 : 0.02;
-      city.mtnMat.color.set(t.horizon).multiplyScalar(0.25);
+      city.mtnTint(t, city.mtnMat.color);
     };
     return city;
   };

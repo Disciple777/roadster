@@ -26,7 +26,7 @@
     const D = G.TRACK, theme = D.theme, alps = theme === 'alps', isle = theme === 'isle', fjord = theme === 'fjord', atit = theme === 'atitlan', sea = isle || fjord || atit;
     const N = tr.N, ds = tr.ds, WO = G.WALK_OUT;
     const R = G.rng(alps ? 777 : isle ? 999 : fjord ? 888 : atit ? 502 : 555);
-    const W = { update: null, setTod: null };
+    const W = { update: null, setTod: null }, surf = G.surfaces(G.TRACK.theme, game.Q);
     const anim = []; // per-frame movers: (dt, t) => void
 
     // ================= terrain heightfield =================
@@ -245,7 +245,7 @@
       g.setAttribute('position', new T.BufferAttribute(pos, 3));
       g.setIndex(new T.BufferAttribute(idx.subarray(0, q), 1));
       g.computeVertexNormals();
-      const ground = new T.Mesh(g, (W.landMat = landMaterial(theme)));
+      const ground = new T.Mesh(g, (W.landMat = surf ? G.pbrLand(surf) : landMaterial(theme)));
       ground.receiveShadow = Q.shadows; ground.frustumCulled = false;
       scene.add(ground);
     }
@@ -266,7 +266,7 @@
     // ================= rock / snow / wood / steel materials =================
     const rockMat = W.landMat; // the land shader also reads well on instanced rock (strata by world height)
     const steel = new T.MeshStandardMaterial({ color: alps || fjord || atit ? 0x3a3f46 : isle ? 0x3a2e28 : 0x5a3a28, roughness: 0.6, metalness: 0.6 });
-    const conc = new T.MeshStandardMaterial({ color: alps || fjord || atit ? 0x8c8f94 : isle ? 0x5e5652 : 0xa08470, roughness: 0.9 });
+    const conc = surf ? G.pbrConcrete(surf, { world: true }) : new T.MeshStandardMaterial({ color: alps || fjord || atit ? 0x8c8f94 : isle ? 0x5e5652 : 0xa08470, roughness: 0.9 });
     const dark = new T.MeshStandardMaterial({ color: 0x1b1c1f, roughness: 0.9 });
     const m4 = new T.Matrix4(), qq = new T.Quaternion(), ps = new T.Vector3(), sc = new T.Vector3(), up = new T.Vector3(0, 1, 0), eu = new T.Euler();
     const yawOf = (p) => Math.atan2(-p.tx, -p.tz); // local -Z down the road, local +X to its right
@@ -298,7 +298,7 @@
       const gr = ctx.createLinearGradient(0, 0, Wd, 0); gr.addColorStop(0, 'rgba(20,20,20,0.6)'); gr.addColorStop(0.35, 'rgba(20,20,20,0)');
       ctx.fillStyle = gr; ctx.fillRect(0, 0, Wd, Ht);
     }, { repeat: true });
-    const wallMat = new T.MeshStandardMaterial({ map: tileTex, color: 0x9a9a9a, roughness: 0.6, metalness: 0.05, side: T.DoubleSide });
+    const wallMat = surf ? G.pbrConcrete(surf, { su: 5, sv: 6, tint: 0x9a9088, dust: 0.2, shade: false }) : new T.MeshStandardMaterial({ map: tileTex, color: 0x9a9a9a, roughness: 0.6, metalness: 0.05, side: T.DoubleSide });
     const ceilMat = new T.MeshStandardMaterial({ color: 0x25272b, roughness: 0.95, side: T.DoubleSide });
     const dashTex = G.canvasTexture(16, 128, (ctx, Wd, Ht) => { ctx.fillStyle = '#000'; ctx.fillRect(0, 0, Wd, Ht); ctx.fillStyle = '#fff'; ctx.fillRect(0, 8, Wd, Ht * 0.55); }, { repeat: true, srgb: false });
     const tubeLight = new T.MeshBasicMaterial({ map: dashTex, color: alps ? new T.Color(3.2, 2.9, 2.4) : fjord ? new T.Color(1.6, 2.8, 4) : isle ? new T.Color(4.5, 1.1, 0.2) : new T.Color(4, 1.9, 0.55), toneMapped: false, side: T.DoubleSide });
@@ -521,7 +521,9 @@
         if (k < S) { const q = k * 2; idx.push(q, q + 2, q + 1, q + 1, q + 2, q + 3); }
       }
       const geo = new T.BufferGeometry(); geo.setAttribute('position', new T.Float32BufferAttribute(pos, 3)); geo.setIndex(idx); geo.computeVertexNormals();
-      const water = new T.Mesh(geo, new T.MeshStandardMaterial({ color: alps ? 0x7fa8bd : 0x3a8c96, roughness: alps ? 0.3 : 0.12, metalness: 0.1, emissive: alps ? 0x0c1820 : 0x082226, side: T.DoubleSide }));
+      let river = null;
+      if (surf) { const time = { value: 0 }; anim.push((dt) => { time.value += dt; }); river = G.pbrRiver(surf, surf.n('sand'), time); }
+      const water = new T.Mesh(geo, river || new T.MeshStandardMaterial({ color: alps ? 0x7fa8bd : 0x3a8c96, roughness: alps ? 0.3 : 0.12, metalness: 0.1, emissive: alps ? 0x0c1820 : 0x082226, side: T.DoubleSide }));
       scene.add(water);
     }
 
@@ -562,11 +564,13 @@
       if (sp.kind === 'arch') {
         // two sandstone spires out of the river canyon, joined by a natural arch you fly under
         const Rr = WO + 12, tube = 4.2, cy = sp.y0 - Rr + tube;
-        const arc = new T.Mesh(new T.TorusGeometry(Rr, tube, 8, 26, Math.PI), rockMat);
+        const arc = new T.Mesh(new T.TorusGeometry(Rr, tube, surf ? 28 : 8, surf ? 90 : 26, Math.PI), rockMat);
+        if (surf) G.roughen(arc, 1.3);
         arc.position.y = cy; arc.scale.z = 1.2; g.add(arc);
         for (const sg of [-1, 1]) {
           const fy = Math.min(groundAt(sg * Rr), sp.base - 30);
-          const sp1 = new T.Mesh(new T.CylinderGeometry(tube * 1.15, tube * 1.9, cy - fy + 2, 9, 4), rockMat);
+          const sp1 = new T.Mesh(new T.CylinderGeometry(tube * (surf ? 0.98 : 1.15), tube * 1.9, cy - fy + 2, surf ? 36 : 9, surf ? 40 : 4), rockMat);
+          if (surf) G.roughen(sp1, 1.3, sg);
           sp1.position.set(sg * Rr, (cy + fy) / 2, 0); g.add(sp1);
         }
       } else if (sp.kind === 'trestle' || sp.kind === 'viaduct') {
@@ -958,20 +962,57 @@
         sag.push(new T.SphereGeometry(0.26, 7, 4).translate(sx * 1.35, y0 + h, 0));
       }
       const cactus = placeScatter(Math.round(520 * dens), (x, z, d, y) => offRoad(d, 5) && d < 520 && y > -1 && slopeAt(x, z) < 0.25);
-      instance(ADDONS.mergeGeometries(sag), new T.MeshStandardMaterial({ color: 0x40663a, roughness: 0.85 }), cactus, (c, m) => {
+      const cm = instance(ADDONS.mergeGeometries(sag), new T.MeshStandardMaterial({ color: 0x40663a, roughness: 0.85 }), cactus, (c, m) => {
         const k = 0.7 + c[3] * 0.7; m.compose(ps.set(c[0], c[1] - 0.2, c[2]), qq.setFromAxisAngle(up, c[3] * 20), sc.set(k, k, k));
       });
+      // the sculpted and textured version of a rock or plant takes over from the simple one when its files are in
+      const sculpted = (name, list, f, old = []) => {
+        if (!surf || !(surf.detail || name.startsWith('hoodoo')) || !list.length) return; // low quality: only the towers beside the road
+        const mat = G.pbrProp(surf, name);
+        surf.prop(name).then((geo) => {
+          const m = instance(geo, mat, list, f), tc = new T.Color();
+          list.forEach((c, k) => m.setColorAt(k, tc.setRGB((name === 'saguaro' ? 1.05 : 0.86) + 0.26 * G.wrap(c[3] * 17, 1), 0.86 + 0.22 * G.wrap(c[3] * 17 + 0.1, 1), 0.86 + 0.22 * G.wrap(c[3] * 29, 1))));
+          for (const o of old) scene.remove(o);
+        }, () => {});
+      };
+      sculpted('saguaro', cactus, (c, m) => { const k = 0.7 + c[3] * 0.7; m.compose(ps.set(c[0], c[1] - 0.1, c[2]), qq.setFromAxisAngle(up, c[3] * 20), sc.set(k, k * (0.85 + 0.3 * G.wrap(c[3] * 7, 1)), k)); }, [cm]);
       // boulders
       const rocks = placeScatter(Math.round(420 * dens), (x, z, d, y) => offRoad(d, 3) && d < 600);
       instance(new T.DodecahedronGeometry(1, 0), rockMat, rocks, (c, m) => {
         const k = 0.8 + c[3] * c[3] * 4.5; m.compose(ps.set(c[0], c[1] + k * 0.25, c[2]), qq.setFromEuler(eu.set(c[3] * 3, c[3] * 9, c[3] * 5)), sc.set(k * 1.3, k, k * 1.1));
       });
+      if (surf && surf.detail) {
+        const old = scene.children[scene.children.length - 1], put = (c, m) => { const k = (0.8 + c[3] * c[3] * 4.5) * 1.2; m.compose(ps.set(c[0], c[1] + k * 0.2, c[2]), qq.setFromEuler(eu.set((c[3] * 31 % 1 - 0.5) * 0.7, c[3] * 90, (c[3] * 57 % 1 - 0.5) * 0.7)), sc.set(k * 1.25, k * 0.95, k * 1.1)); };
+        sculpted('boulder1', rocks.filter((c, k) => k & 1), put, [old]); sculpted('boulder2', rocks.filter((c, k) => !(k & 1)), put);
+      }
       // hoodoos: stacked rock towers crowding the S-bends and lining the run to the river
       const hoods = placeScatter(Math.round(110 * dens), (x, z, d, y) => offRoad(d, 5) && d < 70 && y > -2 && y < 6 && notChasm(x, z));
       const hg = [new T.CylinderGeometry(1.6, 2.6, 1, 8).translate(0, 0.5, 0)];
       const hm = rockMat;
       instance(ADDONS.mergeGeometries(hg), hm, hoods, (c, m) => { const hgt = 9 + c[3] * 22; m.compose(ps.set(c[0], c[1] - 1, c[2]), qq.setFromAxisAngle(up, c[3] * 7), sc.set(1 + c[3], hgt, 1 + c[3])); });
       instance(new T.DodecahedronGeometry(1, 0), rockMat, hoods, (c, m) => { const hgt = 9 + c[3] * 22, k = 2.6 + c[3] * 1.4; m.compose(ps.set(c[0], c[1] - 1 + hgt + k * 0.4, c[2]), qq.setFromAxisAngle(up, c[3] * 11), sc.set(k * 1.2, k * 0.7, k)); });
+      if (surf) {
+        const old = scene.children.slice(-2), put = (c, m) => { const k = 1 + c[3] * 0.9; m.compose(ps.set(c[0], c[1] - 0.6, c[2]), qq.setFromAxisAngle(up, c[3] * 70), sc.set(k, (9.6 + c[3] * 22) / 10, k)); };
+        sculpted('hoodoo1', hoods.filter((c, k) => k & 1), put, old); sculpted('hoodoo2', hoods.filter((c, k) => !(k & 1)), put);
+      }
+      if (surf) {
+        // dry grass and sagebrush along the road, thinning out into the desert
+        const spots = (count, far) => {
+          const out = [];
+          for (let k = 0; k < count * 3 && out.length < count; k++) {
+            const p = tr.sample(R() * tr.length, {}), lat = (R() < 0.5 ? -1 : 1) * (WO + 1.6 + R() * R() * far), x = p.x + p.rx * lat, z = p.z + p.rz * lat;
+            if (distAt(x, z) > WO + 1 && slopeAt(x, z) < 0.45) out.push([x, hAt(x, z), z, R()]);
+          }
+          return out;
+        };
+        const tint = new T.Color();
+        for (const [name, count, far, w, h] of [['tuft', 3600, 90, 1.1, 0.8], ['sage', 2400, 170, 1.7, 1.15]]) {
+          const list = spots(Math.round(count * dens * (Q.level >= 4 ? 1 : 0.45)), far);
+          const m = instance(G.plantCards(3, w, h), G.pbrPlant(surf, name), list, (c, mm) => { const k = 0.6 + c[3] * 0.9; mm.compose(ps.set(c[0], c[1] - 0.05, c[2]), qq.setFromAxisAngle(up, c[3] * 50), sc.set(k, k * (0.8 + 0.4 * G.wrap(c[3] * 13, 1)), k)); });
+          list.forEach((c, k) => m.setColorAt(k, tint.setRGB(0.8 + 0.4 * G.wrap(c[3] * 19, 1), 0.8 + 0.35 * G.wrap(c[3] * 19 + 0.05, 1), 0.75 + 0.35 * G.wrap(c[3] * 7, 1))));
+          m.castShadow = Q.level >= 5;
+        }
+      }
     } else {
       // conifers on the slopes: spruces and firs built from tiers of drooping branches with feathery needle tips, bark
       // on the trunk, and snow that settles on whatever faces the sky (shader, world space) rather than painted on

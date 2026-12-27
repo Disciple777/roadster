@@ -1,0 +1,121 @@
+// Repeatable screenshots, video and frame timing of a track, for before / after comparisons (docs/graphics/).
+// Same cameras every time, real GPU, its own headless Chrome and web server; nothing here is deployed.
+//
+//   node tools/gfx_shots.mjs --track canyon --out <folder>            every view of the track (1920x1080 PNG)
+//     --root <folder>      serve another copy of the game (e.g. a git worktree of an older commit = "before")
+//     --only a,b           just these views          --size 1280x720        --quality high (default ultra)
+//     --video 20           also fly the lap's best stretches for 20 s -> <out>/fly.mp4 (needs ffmpeg)
+//     --time               print frame timings per view instead of saving pictures
+import http from 'node:http';
+import fs from 'node:fs';
+import path from 'node:path';
+import os from 'node:os';
+import { spawn } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+
+const arg = (k, d) => { const i = process.argv.indexOf('--' + k); return i < 0 ? d : (process.argv[i + 1] || '').startsWith('--') || i + 1 >= process.argv.length ? true : process.argv[i + 1]; };
+const ROOT = path.resolve(arg('root', path.join(path.dirname(fileURLToPath(import.meta.url)), '..')));
+const TRACK = arg('track', 'canyon'), OUT = path.resolve(arg('out', 'shots')), QUALITY = arg('quality', 'ultra');
+const [WID, HEI] = String(arg('size', '1920x1080')).split('x').map(Number);
+
+// name: [metres along the lap, car's lane offset, camera?] camera = { pos: [along, side, up], look: [along, side, up], fov } in
+// track space (up = over the road there); no camera = the game's own chase camera
+const VIEWS = {
+  canyon: {
+    '01-start': [60, 1.8],
+    '02-desert-road': [250, -1.8, { pos: [-9, 3.4, 1.5], look: [30, -2, 1.2], fov: 55 }],
+    '03-river-canyon': [440, 1.8, { pos: [-14, -4, 5], look: [120, 0, 8], fov: 60 }],
+    '04-arch-side': [500, 1.8, { pos: [10, 26, 9], look: [75, -6, 6], fov: 62 }],
+    '05-hoodoos': [1150, -1.8, { pos: [-10, 5, 2], look: [60, -8, 7], fov: 58 }],
+    '06-roadside-rock': [1500, 1.8, { pos: [-7, -5, 1.1], look: [14, -16, 2.5], fov: 50 }],
+    '07-mesa-climb': [2150, 1.8],
+    '08-tunnel-mouth': [2330, 1.8, { pos: [-12, 3, 3], look: [50, 0, 7], fov: 60 }],
+    '09-in-tunnel': [2520, -1.8],
+    '10-bridge-out': [2790, 1.8, { pos: [-10, -12, 7], look: [70, 0, 0], fov: 62 }],
+    '11-mesa-drop': [3150, 1.8, { pos: [-14, 0, 6], look: [130, 0, 2], fov: 62 }],
+    '12-cliff-wall': [3420, 1.8, { pos: [-6, 6, 2], look: [-60, -14, 12], fov: 60 }],
+    '13-slot-canyon': [4510, 1.8, { pos: [-10, 7, 5], look: [60, -4, -4], fov: 62 }],
+    '14-asphalt-close': [1700, 1.8, { pos: [-5.5, -1.2, 0.7], look: [10, 0.4, 0.4], fov: 45 }],
+  },
+};
+// stretches for the video: [from metre, to metre, lane, camera like above]
+const FLY = {
+  canyon: [
+    [150, 470, 1.8, { pos: [-9, -2.5, 2.6], look: [22, 0, 1.6], fov: 60 }],
+    [1050, 1370, -1.8, { pos: [-8, 5, 1.6], look: [20, -3, 2.4], fov: 60 }],
+    [2060, 2380, 1.8, { pos: [-10, 0, 3], look: [24, 0, 2], fov: 62 }],
+    [3400, 3720, 1.8, { pos: [-8, -6, 3], look: [22, 1, 1.5], fov: 60 }],
+  ],
+};
+
+const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.png': 'image/png', '.jpg': 'image/jpeg', '.webp': 'image/webp', '.glb': 'model/gltf-binary' };
+const server = http.createServer((q, r) => {
+  const f = path.join(ROOT, decodeURIComponent(q.url.split('?')[0]).replace(/\/$/, '/index.html'));
+  if (!f.startsWith(ROOT) || !fs.existsSync(f) || !fs.statSync(f).isFile() || path.basename(f).startsWith('.env')) { r.writeHead(404); r.end(); return; }
+  r.writeHead(200, { 'Content-Type': MIME[path.extname(f)] || 'application/octet-stream', 'Cache-Control': 'no-store' }); fs.createReadStream(f).pipe(r);
+});
+await new Promise((r) => server.listen(0, '127.0.0.1', r));
+const url = `http://localhost:${server.address().port}/`;
+
+const CHROME = ['C:/Program Files/Google/Chrome/Application/chrome.exe', 'C:/Program Files (x86)/Google/Chrome/Application/chrome.exe', '/usr/bin/google-chrome'].find((f) => fs.existsSync(f));
+const prof = fs.mkdtempSync(path.join(os.tmpdir(), 'gfx-'));
+const chrome = spawn(CHROME, ['--headless=new', '--remote-debugging-port=0', '--user-data-dir=' + prof, `--window-size=${WID},${HEI}`, '--use-angle=d3d11', '--ignore-gpu-blocklist', '--hide-scrollbars', '--mute-audio', '--no-first-run', '--host-resolver-rules=MAP localhost 127.0.0.1', 'about:blank'], { stdio: 'ignore' });
+const bye = async (code) => { chrome.kill(); server.close(); await new Promise((r) => setTimeout(r, 800)); try { fs.rmSync(prof, { recursive: true, force: true, maxRetries: 5 }); } catch { /* Chrome still letting go */ } process.exit(code); };
+try {
+  let port; for (let i = 0; i < 100 && !port; i++) { await new Promise((r) => setTimeout(r, 100)); try { port = fs.readFileSync(path.join(prof, 'DevToolsActivePort'), 'utf8').split('\n')[0]; } catch { /* not yet */ } }
+  const page = (await (await fetch(`http://127.0.0.1:${port}/json`)).json()).find((t) => t.type === 'page');
+  const ws = new WebSocket(page.webSocketDebuggerUrl); await new Promise((r) => { ws.onopen = r; });
+  let id = 0; const wait = new Map(), errors = [];
+  ws.onmessage = (e) => { const m = JSON.parse(e.data); if (m.id) { wait.get(m.id)(m); wait.delete(m.id); } else if (m.method === 'Runtime.exceptionThrown') errors.push(m.params.exceptionDetails.exception?.description || m.params.exceptionDetails.text); else if (m.method === 'Runtime.consoleAPICalled' && m.params.type === 'error') errors.push(m.params.args.map((a) => a.value || a.description).join(' ').slice(0, 600)); };
+  const cdp = (method, params = {}) => new Promise((r) => { const k = ++id; wait.set(k, r); ws.send(JSON.stringify({ id: k, method, params })); });
+  const js = async (code) => { const r = await cdp('Runtime.evaluate', { expression: `(async()=>{${code}})()`, awaitPromise: true, returnByValue: true }); if (r.result.exceptionDetails) throw new Error(r.result.exceptionDetails.exception?.description || 'js error'); return r.result.result.value; };
+  // a picture of the canvas, fetched in pieces: a detailed 1080p PNG is too big for one message
+  const pic = async (code, type) => { const n = await js(`${code} const u = G.game.renderer.domElement.toDataURL(${type}); window.shot = u.slice(u.indexOf(',') + 1); return shot.length;`); let b = ''; for (let i = 0; i < n; i += 1e6) b += await js(`return shot.slice(${i}, ${i + 1e6});`); return b; };
+  await cdp('Runtime.enable'); await cdp('Page.enable');
+  await cdp('Emulation.setDeviceMetricsOverride', { width: WID, height: HEI, deviceScaleFactor: 1, mobile: false });
+  await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `try { localStorage.setItem('rt_tester','true'); localStorage.setItem('rt_seenKeys','true'); localStorage.setItem('rt_settings', JSON.stringify({ quality: '${QUALITY}', track: '${TRACK}', traffic: 'off', rivals: 0, tod: 'auto', todAuto: 1, laps: 2, courseLaps: 1, lapsV: 2, ghosts: 'off', shake: false })); } catch (e) {}` });
+  const t0 = Date.now();
+  await cdp('Page.navigate', { url });
+  await js(`for (let i = 0; i < 300 && !(window.G && G.game && G.game.state && G.game.state !== 'loading'); i++) await new Promise(r => setTimeout(r, 200));
+    const g = G.game; if (!g || g.state === 'loading') throw new Error('the game did not load: ' + document.getElementById('load-text').textContent);
+    if (window.G.texturesReady) await window.G.texturesReady();
+    ${arg('eval') ? fs.readFileSync(String(arg('eval')), 'utf8') : ''}
+    g.startRace('free'); g.renderer.setAnimationLoop(null);
+    window.T0 = performance.now(); window.step = (n) => { for (let i = 0; i < n; i++) { T0 += 16.7; g.frame(T0); } };
+    window.aim = (ds, cam) => { const tr = g.track, c = g.camera, P = ([a, l, h]) => { const q = tr.sample(ds + a, {}); return [q.x + q.rx * l, tr.heightAt(ds + a) + h, q.z + q.rz * l]; };
+      c.fov = cam.fov; c.updateProjectionMatrix(); c.position.set(...P(cam.pos)); c.up.set(0, 1, 0); c.lookAt(...P(cam.look)); c.updateMatrixWorld(); };
+    window.put = (ds, lat) => { const p = g.player; p.place(ds, lat, 0); p.vel.set(0, 0, 0); };
+    window.draw = () => { const rc = g.reflCam; g.reflCam = null; g.render(); g.reflCam = rc; };`);
+  console.log(`loaded ${TRACK} from ${ROOT} in ${((Date.now() - t0) / 1000).toFixed(1)} s`);
+  console.log('first frames (ms): ' + await js(`const o = [], gl = g0().renderer.getContext(), px = new Uint8Array(4); function g0() { return G.game; } for (let i = 0; i < 4; i++) { const a = performance.now(); step(1); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); o.push(Math.round(performance.now() - a)); } return o.join(', ');`));
+  const only = arg('only') ? String(arg('only')).split(',') : null;
+  const views = Object.entries(VIEWS[TRACK] || { '01-start': [40, 0, null], '02-further': [900, 0, null] }).filter(([n]) => !only || only.some((o) => n.includes(o)));
+  if (!views.length) throw new Error('no views for this track: add them to VIEWS');
+  fs.mkdirSync(OUT, { recursive: true });
+  for (const [name, [ds, lat, cam]] of views) {
+    await js(`put(${ds}, ${lat}); step(${cam ? 60 : 150}); ${cam ? `aim(${ds}, ${JSON.stringify(cam)}); draw();` : ''}`);
+    if (arg('time')) {
+      const r = await js(`const gl = G.game.renderer.getContext(), px = new Uint8Array(4), t = []; for (let i = 0; i < 40; i++) { const a = performance.now(); draw(); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); t.push(performance.now() - a); } t.sort((a, b) => a - b);
+        const f = []; for (let i = 0; i < 36; i++) { const a = performance.now(); step(1); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); f.push(performance.now() - a); } f.sort((a, b) => a - b); // the whole game frame, with the car's reflections
+        const inf = G.game.renderer.info; return { ms: +t[20].toFixed(1), p90: +t[36].toFixed(1), frame: +f[18].toFixed(1), frameMax: +f[34].toFixed(1), calls: inf.render.calls, tris: inf.render.triangles, textures: inf.memory.textures, geometries: inf.memory.geometries };`);
+      console.log(name.padEnd(20), JSON.stringify(r)); continue;
+    }
+    const b = await pic(`draw();`, `'image/png'`);
+    fs.writeFileSync(path.join(OUT, name + '.png'), Buffer.from(b, 'base64')); console.log('  ' + name);
+  }
+  if (arg('video')) {
+    const fps = 30, legs = FLY[TRACK], n = Math.round(Number(arg('video')) * fps / legs.length);
+    const ff = spawn('ffmpeg', ['-y', '-loglevel', 'error', '-f', 'image2pipe', '-framerate', String(fps), '-c:v', 'mjpeg', '-i', '-', '-c:v', 'libx264', '-crf', '17', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', path.join(OUT, 'fly.mp4')], { stdio: ['pipe', 'inherit', 'inherit'] });
+    for (const [a, b, lat, cam] of legs) {
+      await js(`put(${a}, ${lat}); step(30);`);
+      for (let k = 0; k < n; k++) {
+        const s = a + (b - a) * k / (n - 1);
+        const f = await pic(`put(${s}, ${lat}); step(1); aim(${s}, ${JSON.stringify(cam)}); draw();`, `'image/jpeg', 0.95`);
+        if (!ff.stdin.write(Buffer.from(f, 'base64'))) await new Promise((r) => ff.stdin.once('drain', r));
+      }
+    }
+    ff.stdin.end(); await new Promise((r) => ff.on('close', r)); console.log('  fly.mp4');
+  }
+  if (errors.length) console.log('PAGE ERRORS:\n' + [...new Set(errors)].join('\n').slice(0, 3000));
+  await bye(errors.length ? 2 : 0);
+} catch (e) { console.error('FAILED: ' + e.message + '\n' + errors.join('\n').slice(0, 2000)); await bye(1); }

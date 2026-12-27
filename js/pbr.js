@@ -1,0 +1,218 @@
+/* Realistic surfaces: textures made in ArtCraft (MaterialCraft + TextureCraft), laid over a track's land, road and rocks.
+   A track gets them by having an entry in SETS and files in textures/<theme>/ (see docs/graphics/README.md).
+   Tracks without an entry, and the POTATO quality level, keep the plain look. */
+(function () {
+  const G = window.G, T = window.THREE;
+
+  // the flat colour shows until the file has arrived
+  const SETS = {
+    canyon: {
+      cliff: 0xba6c46, sand: 0xd0a074, gravel: 0xb07c56, asphalt: 0x555453, concrete: 0xa69888, wear: 0x008080,
+      boulder1: 0xba6c46, boulder2: 0xba6c46, hoodoo1: 0xba6c46, hoodoo2: 0xba6c46, saguaro: 0x62774a, tuft: 0xb09a60, sage: 0x8a9070,
+    },
+  };
+  const V = 1; // raise when the files change
+  const waiting = [];
+  G.texturesReady = () => Promise.all(waiting);
+  // behind the loading screen: wait for the files, put them on the graphics card and compile every shader at once, so
+  // nothing stalls later on in a race. A slow connection goes on without them after a while; they appear when they arrive
+  G.warmSurfaces = async function (game) {
+    if (!waiting.length) return;
+    const r = game.renderer, cap = (p, ms) => Promise.race([p, new Promise((d) => setTimeout(d, ms))]);
+    await cap(G.texturesReady(), 15000);
+    for (const S of Object.values(made)) for (const t of S.textures()) r.initTexture(t);
+    const was = r.getRenderTarget(); if (game.composer) r.setRenderTarget(game.composer.readBuffer); // the same output settings as in the race
+    const p = r.compileAsync(game.scene, game.camera); r.setRenderTarget(was);
+    await cap(p.catch(() => {}), 20000);
+  };
+
+  // the current track's textures, or null when it has none. c(name) colour, n(name) normal + roughness, prop(name) geometry
+  const made = {};
+  G.surfaces = function (theme, Q) {
+    const set = SETS[theme]; if (!set || Q.level < 2) return null;
+    return made[theme + Q.level] || (made[theme + Q.level] = build(theme, set, Q));
+  };
+  function build(theme, set, Q) {
+    const dir = `textures/${theme}/`, size = Q.level >= 4 ? '2k/' : '1k/', cache = {};
+    const tex = (file, rgb, srgb) => {
+      if (cache[file]) return cache[file];
+      const px = document.createElement('canvas'); px.width = px.height = 1; const x = px.getContext('2d'); x.fillStyle = rgb; x.fillRect(0, 0, 1, 1);
+      const t = (cache[file] = new T.Texture(px)); t.wrapS = t.wrapT = T.RepeatWrapping; t.anisotropy = G.maxAniso || 4; t.needsUpdate = true;
+      if (srgb) t.colorSpace = T.SRGBColorSpace;
+      waiting.push(new Promise((done) => {
+        const im = new Image(); im.onerror = () => { console.warn('missing texture ' + file); done(); };
+        im.onload = () => { t.dispose(); t.image = im; t.needsUpdate = true; done(); };
+        im.src = dir + size + file + '?v=' + V;
+      }));
+      return t;
+    };
+    const hex = (name) => '#' + set[name].toString(16).padStart(6, '0');
+    return {
+      textures: () => Object.values(cache),
+      detail: Q.level >= 3, far: Q.level >= 4, // bump and shine; a second, larger layer that hides the repeats
+      c: (name) => tex(name + (name === 'tuft' || name === 'sage' ? '' : '_c') + '.webp', hex(name), true),
+      n: (name) => tex(name + '_n.webp', '#8080e6', false),
+      wear: () => tex('wear.webp', hex('wear'), false),
+      prop: (name) => { const p = new ADDONS.GLTFLoader().loadAsync(dir + name + '.glb?v=' + V).then((g) => { let geo; g.scene.traverse((o) => { if (o.isMesh) geo = o.geometry; }); const uv = geo.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setY(i, 1 - uv.getY(i)); return geo; }); waiting.push(p.catch(() => {})); return p; },
+    };
+  }
+
+  const COMMON = `
+    vec3 pN = vec3(0.0); float pRough = 0.9;
+    float pHash(vec2 p){ p = fract(p*vec2(127.1, 311.7)); p += dot(p, p+19.19); return fract(p.x*p.y); }
+    float pNoise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f); return mix(mix(pHash(i), pHash(i+vec2(1,0)), f.x), mix(pHash(i+vec2(0,1)), pHash(i+vec2(1,1)), f.x), f.y); }
+    vec3 pUnpack(vec4 t){ return vec3(t.xy * 2.0 - 1.0, t.z); }
+    vec3 pMean(sampler2D t){ return textureLod(t, vec2(0.5), 12.0).rgb; }
+  `;
+  // puts a colour step and a normal + roughness step into a standard material. surface: GLSL that sets col, pN and pRough
+  // world: pN is a push in world space; otherwise it is a tangent-space tilt along vPuv
+  function inject(m, S, { uniforms, values = {}, surface, su = 1, sv = 1, world, color = '#include <color_fragment>' }) {
+    m.onBeforeCompile = (sh) => {
+      for (const k in uniforms) sh.uniforms[k] = { value: uniforms[k] };
+      for (const k in values) sh.uniforms[k] = { value: values[k] };
+      sh.uniforms.pUv = { value: new T.Vector2(su, sv) }; // values, not constants: materials that only differ in these share one shader
+      const decl = `varying vec3 vPwp; varying vec3 vPwn; varying vec2 vPuv;\n`;
+      sh.vertexShader = 'uniform vec2 pUv;\n' + decl + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
+        mat4 pIM = mat4(1.0);
+        #ifdef USE_INSTANCING
+          pIM = instanceMatrix;
+        #endif
+        vPwp = (modelMatrix * pIM * vec4(position, 1.0)).xyz; vPwn = normalize(mat3(modelMatrix * pIM) * normal);
+        vPuv = ${world ? 'vec2(0.0)' : 'uv * pUv'};`);
+      sh.fragmentShader = decl + (S.detail ? '#define P_DETAIL\n' : '') + (S.far ? '#define P_FAR\n' : '') + Object.keys(uniforms).map((k) => `uniform sampler2D ${k};`).join('\n') + Object.keys(values).map((k) => `uniform float ${k};`).join('\n') + COMMON +
+        sh.fragmentShader.replace(color, `{ vec3 col = diffuseColor.rgb; vec3 wp = vPwp, wn = normalize(vPwn); vec2 uv = vPuv; ${surface}\n diffuseColor.rgb = col; }\n${color === '#include <color_fragment>' ? color : ''}`)
+          .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = roughness * pRough;')
+          .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+            #ifdef P_DETAIL
+            ${world ? 'normal = normalize(normal + (viewMatrix * vec4(pN, 0.0)).xyz);' : `{
+              vec3 q0 = dFdx(-vViewPosition), q1 = dFdy(-vViewPosition); vec2 s0 = dFdx(vPuv), s1 = dFdy(vPuv);
+              vec3 a = cross(q1, normal), b = cross(normal, q0), tx = a * s0.x + b * s1.x, ty = a * s0.y + b * s1.y; float d = max(dot(tx, tx), dot(ty, ty));
+              vec3 g = normal; if (d > 1e-20) normal = normalize(normal + (tx * pN.x + ty * pN.y) * inversesqrt(d)); if (!(dot(normal, normal) > 0.5)) normal = g; // one bad pixel would spread through the bloom
+            }`}
+            #endif`);
+    };
+    m.customProgramCacheKey = () => 'pbr' + surface + S.detail + S.far + world;
+    return m;
+  }
+
+  // the desert: sandstone cliffs with their layers, rippled sand and stony ground on the flats
+  G.pbrLand = (S) => inject(new T.MeshStandardMaterial({ color: 0xffffff, roughness: 1, metalness: 0, side: T.DoubleSide }), S, {
+    world: true,
+    uniforms: { tCC: S.c('cliff'), tCN: S.n('cliff'), tSC: S.c('sand'), tSN: S.n('sand'), tGC: S.c('gravel'), tGN: S.n('gravel'), tW: S.wear() },
+    surface: `
+      vec3 w1 = texture2D(tW, wp.xz / 173.0).rgb, w2 = texture2D(tW, wp.xz / 37.0 + 0.31).rgb;
+      float flatK = smoothstep(0.66, 0.84, wn.y + (w2.g - 0.5) * 0.22);
+      // ---- rock, from two sides
+      vec2 bl = pow(abs(wn.xz) + 0.001, vec2(4.0)); bl /= bl.x + bl.y;
+      vec2 ux = vec2(wp.z, wp.y) / 12.0, uz = vec2(wp.x, wp.y) / 12.0;
+      vec3 rock = texture2D(tCC, ux).rgb * bl.x + texture2D(tCC, uz).rgb * bl.y;
+      #ifdef P_FAR
+        vec3 big = texture2D(tCC, ux * 0.19 + 0.4).rgb * bl.x + texture2D(tCC, uz * 0.19 + 0.7).rgb * bl.y;
+        rock *= mix(vec3(1.0), big / pMean(tCC), 0.5);
+      #endif
+      float yy = wp.y + (w1.g - 0.5) * 9.0 + (w2.b - 0.5) * 1.6; // the layers of the land itself, uneven and slightly tilted
+      float s1 = pNoise(vec2(yy * 0.21, 3.7)), s2 = pNoise(vec2(yy * 0.85, 9.2)), s3 = pNoise(vec2(yy * 2.7, 5.1));
+      rock *= mix(vec3(0.72, 0.6, 0.56), vec3(1.2, 1.12, 1.06), s1 * 0.55 + s2 * 0.3 + s3 * 0.15);
+      rock = mix(rock, rock * vec3(1.25, 1.75, 2.2), smoothstep(0.66, 0.82, s1) * 0.8);  // a pale bed
+      rock = mix(vec3(dot(rock, vec3(0.3, 0.6, 0.1))), rock, 0.92) * vec3(1.12, 1.06, 0.92);
+      rock *= 1.0 - 0.35 * smoothstep(0.7, 0.8, s2) * smoothstep(0.3, 0.6, s3);          // thin dark ones
+      // ---- ground
+      vec2 ug = wp.xz / 6.5;
+      vec3 sand = texture2D(tSC, ug).rgb, grav = texture2D(tGC, wp.zx / 5.2).rgb;
+      float gk = smoothstep(0.5, 0.68, w1.g * 0.62 + w2.g * 0.42 + (1.0 - wn.y) * 1.3);
+      vec3 grd = mix(sand, grav, gk);
+      grd *= mix(vec3(0.86, 0.74, 0.66), vec3(1.08, 1.06, 1.04), smoothstep(0.2, 0.8, w1.b * 0.5 + w2.g * 0.5)); // redder and paler soil
+      grd *= 0.88 + 0.24 * w2.b; grd = mix(vec3(dot(grd, vec3(0.3, 0.6, 0.1))), grd, 0.8) * vec3(1.12, 1.1, 1.12); // sun-bleached
+      col = mix(rock, grd, flatK);
+      #ifdef P_DETAIL
+        vec3 nx = pUnpack(texture2D(tCN, ux)), nz = pUnpack(texture2D(tCN, uz));
+        vec3 rn = vec3(nz.x * bl.y, nx.y * bl.x + nz.y * bl.y, nx.x * bl.x);
+        #ifdef P_FAR
+          vec3 fx = pUnpack(texture2D(tCN, ux * 0.19 + 0.4)), fz = pUnpack(texture2D(tCN, uz * 0.19 + 0.7));
+          rn = rn * 0.9 + vec3(fz.x * bl.y, fx.y * bl.x + fz.y * bl.y, fx.x * bl.x) * 1.1;
+        #endif
+        vec3 sn = pUnpack(texture2D(tSN, ug)), gn = pUnpack(texture2D(tGN, wp.zx / 5.2));
+        vec3 dn = mix(vec3(sn.x, 0.0, sn.y), vec3(gn.y, 0.0, gn.x), gk);
+        pN = mix(rn, dn, flatK); pRough = mix(nx.z * bl.x + nz.z * bl.y, mix(sn.z, gn.z, gk), flatK);
+      #endif`,
+  });
+
+  // a road through the desert: worn asphalt, sealed cracks, chipped paint, sand blown in from the edges
+  // mask: R paint, G tyre tracks. The strip is wide metres across; its uv runs 0..1 across and one tile every len metres
+  G.pbrRoad = (S, mask, wide, len) => inject(new T.MeshStandardMaterial({ roughness: 1, metalness: 0, vertexColors: true }), S, {
+    su: wide, sv: len,
+    uniforms: { tA: S.c('asphalt'), tAN: S.n('asphalt'), tS: S.c('sand'), tSN: S.n('sand'), tW: S.wear(), tM: mask },
+    surface: `
+      vec3 a = texture2D(tA, uv / 2.6).rgb, m = texture2D(tM, uv / vec2(${wide.toFixed(3)}, ${len.toFixed(3)})).rgb;
+      vec3 w = texture2D(tW, uv / 23.0).rgb, w2 = texture2D(tW, uv.yx / 71.0 + 0.2).rgb;
+      float lum = a.g / pMean(tA).g; a = mix(pMean(tA), a, 0.72);
+      col = a * (0.78 + 0.5 * w2.g) * vec3(1.05, 1.0, 0.95);
+      col *= 1.0 - 0.36 * m.g * (0.55 + 0.6 * w.b);
+      float crack = smoothstep(0.3, 0.62, w.r) * smoothstep(0.35, 0.6, w2.g); col *= 1.0 - 0.6 * crack;
+      float paint = m.r * smoothstep(0.42, 0.72, lum * 0.42 + w.g * 0.6) * (1.0 - 0.6 * crack);
+      col = mix(col, vec3(0.66, 0.64, 0.58) * (0.8 + 0.2 * lum), paint);
+      float edge = abs(uv.x / ${(wide / 2).toFixed(3)} - 1.0);
+      float drift = smoothstep(0.86, 1.12, edge + (w2.g - 0.5) * 0.5 + (w.g - 0.5) * 0.3);
+      float dust = clamp(drift * 0.95 + 0.1 * w2.b * (1.0 - m.g), 0.0, 1.0);
+      col = mix(col, texture2D(tS, uv / 4.0).rgb * vec3(0.95, 0.88, 0.82), dust);
+      #ifdef P_DETAIL
+        vec3 n = pUnpack(texture2D(tAN, uv / 2.6)), sn = pUnpack(texture2D(tSN, uv / 4.0));
+        pN = vec3(mix(n.xy * (1.0 - 0.5 * paint), sn.xy * 0.5, drift), 0.0); pRough = mix(mix(n.z, 0.62, paint), 1.0, dust);
+      #endif`,
+  });
+
+  // cast concrete with dust on it. su, sv: how many metres the strip's uv 0..1 covers. world: take it from the position instead
+  G.pbrConcrete = (S, { su = 1, sv = 1, world = false, tint = 0xffffff, dust = 0.35, shade = true } = {}) => inject(new T.MeshStandardMaterial({ color: tint, roughness: 1, metalness: 0, side: T.DoubleSide, vertexColors: shade && !world }), S, {
+    su, sv, world, values: { pDust: dust },
+    uniforms: { tC: S.c('concrete'), tCN: S.n('concrete'), tS: S.c('sand'), tW: S.wear() },
+    surface: `
+      ${world ? `vec3 b3 = pow(abs(wn), vec3(6.0)); b3 /= b3.x + b3.y + b3.z;
+      vec4 cx = vec4(wp.zy, 0.0, 0.0) / 4.0, cy = vec4(wp.xz, 0.0, 0.0) / 4.0, cz = vec4(wp.xy, 0.0, 0.0) / 4.0;
+      vec3 k = texture2D(tC, cx.xy).rgb * b3.x + texture2D(tC, cy.xy).rgb * b3.y + texture2D(tC, cz.xy).rgb * b3.z; vec2 wu = wp.xz + wp.y;`
+      : `vec3 k = texture2D(tC, uv.yx / 4.0).rgb; vec2 wu = uv;`}
+      vec3 w = texture2D(tW, wu / 19.0).rgb;
+      col *= k * (0.8 + 0.4 * w.g); col *= 1.0 - 0.28 * smoothstep(0.45, 0.8, w.r);
+      col = mix(col, texture2D(tS, wu / 4.0).rgb, pDust * smoothstep(0.35, 0.8, w.b * 0.5 + w.g * 0.5));
+      #ifdef P_DETAIL
+        ${world ? `vec3 a1 = pUnpack(texture2D(tCN, cx.xy)), a2 = pUnpack(texture2D(tCN, cy.xy)), a3 = pUnpack(texture2D(tCN, cz.xy));
+        pN = vec3(0.0, a1.y, a1.x) * b3.x + vec3(a2.x, 0.0, a2.y) * b3.y + vec3(a3.x, a3.y, 0.0) * b3.z; pRough = a1.z * b3.x + a2.z * b3.y + a3.z * b3.z;`
+        : `vec3 n = pUnpack(texture2D(tCN, uv.yx / 4.0)); pN = vec3(n.yx, 0.0); pRough = n.z;`}
+      #endif`,
+  });
+
+  // a rock or cactus with its own TextureCraft textures
+  G.pbrProp = (S, name) => inject(new T.MeshStandardMaterial({ roughness: 1, metalness: 0 }), S, {
+    uniforms: { tP: S.c(name), tPN: S.n(name) },
+    surface: `col *= texture2D(tP, uv).rgb;
+      #ifdef P_DETAIL
+        vec3 n = pUnpack(texture2D(tPN, uv)); pN = vec3(n.xy * 1.2, 0.0); pRough = n.z;
+      #endif`,
+  });
+
+  // a silty river: ripples running down it, darker where it is deep, the sky in it at a low angle
+  G.pbrRiver = (S, wave, time) => {
+    const m = inject(new T.MeshStandardMaterial({ color: 0xffffff, roughness: 1, metalness: 0, side: T.DoubleSide }), S, { world: true, uniforms: { tV: wave, tW: S.wear() }, surface: `
+      vec2 q = wp.xz; vec3 w = texture2D(tW, q / 61.0 + pTime * 0.004).rgb, v = texture2D(tW, q / 23.0 - pTime * 0.011).rgb;
+      col = mix(vec3(0.05, 0.085, 0.06), vec3(0.11, 0.115, 0.07), smoothstep(0.3, 0.7, w.g)) * (0.9 + 0.2 * v.r);
+      vec3 a = texture2D(tV, q / 13.0 + vec2(pTime * 0.03, pTime * 0.05)).rgb, b = texture2D(tV, q.yx / 5.3 + vec2(-pTime * 0.06, pTime * 0.04)).rgb;
+      pN = vec3(a.r - 0.5, 0.0, b.r - 0.5) * 0.5 + vec3(b.g - 0.5, 0.0, a.g - 0.5) * 0.4; pN *= 0.45; pRough = 0.07;` });
+    const f = m.onBeforeCompile; m.onBeforeCompile = (sh) => { f(sh); sh.uniforms.pTime = time; sh.fragmentShader = 'uniform float pTime;\n' + sh.fragmentShader; }; return m;
+  };
+
+  // roughens a smooth shape (the arch): pushes its points in and out by up to about amt metres, the same for points in the same place
+  G.roughen = function (mesh, amt, seed = 0) {
+    mesh.updateWorldMatrix(true, false); const p = mesh.geometry.attributes.position, n = mesh.geometry.attributes.normal, a = new T.Vector3(), N = (x, y, z) => Math.sin(x * 1.3 + Math.sin(y * 0.9 + seed) * 2) * Math.sin(y * 1.1 + Math.sin(z * 1.2) * 2) * Math.cos(z * 0.8 + x * 0.5 + seed);
+    for (let i = 0; i < p.count; i++) {
+      a.fromBufferAttribute(p, i); const k = amt * (0.6 * N(a.x * 0.35, a.y * 0.35, a.z * 0.35) + 0.3 * N(a.x, a.y * 1.3, a.z) + 0.25 * Math.sign(Math.sin(a.y * 1.9 + Math.sin(a.x * 0.3))) * 0.6);
+      p.setXYZ(i, a.x + n.getX(i) * k, a.y + n.getY(i) * k * 0.5, a.z + n.getZ(i) * k);
+    }
+    mesh.geometry.computeVertexNormals(); return mesh;
+  };
+
+  // dry grass and sagebrush: crossed cards, lit like the ground they stand on
+  G.pbrPlant = (S, name) => new T.MeshStandardMaterial({ map: Object.assign(S.c(name), { wrapS: T.ClampToEdgeWrapping, wrapT: T.ClampToEdgeWrapping }), alphaTest: 0.35, side: T.DoubleSide, roughness: 1 });
+  G.plantCards = (n, w, h) => {
+    const parts = []; for (let k = 0; k < n; k++) parts.push(new T.PlaneGeometry(w, h).translate(0, h / 2, 0).rotateY((k / n) * Math.PI));
+    const g = ADDONS.mergeGeometries(parts), nr = g.attributes.normal; for (let i = 0; i < nr.count; i++) nr.setXYZ(i, 0, 1, 0); return g;
+  };
+})();

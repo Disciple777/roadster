@@ -19,6 +19,12 @@ Full workflow and specs: **[docs/cars.md](docs/cars.md)**. In short:
 - `showroom.html` lists every car, including the older AI-generated ones (COMET, BASTION from Meshy, PEBBLE from Tripo),
   which are not in the Garage. Their pipeline (Tripo multi-view → `tools/prep_car.py`) is at the end of docs/cars.md.
 
+## Realistic graphics
+Process for any track: **[docs/graphics/README.md](docs/graphics/README.md)**; what each track got: `docs/graphics/<track>.md`. In short:
+- Done so far: CANYON only. Textures are made in ArtCraft (MaterialCraft, TextureCraft) by the scripts in `tools/materials/`.
+- The game loads them from `textures/<track>/` through `js/pbr.js`; raise `V` there when the files change.
+- Before/after pictures, timing and video: `tools/gfx_shots.mjs`.
+
 ## Full game ($4.99, one-time)
 Full details: **[docs/full-game.md](docs/full-game.md)**. In short:
 - The free web demo has only the CITY, HIGHWAY, CANYON and LAKE ATITLÁN tracks, Multiplayer, Stunt Challenge Act I (levels 1–5) and the starter cars.

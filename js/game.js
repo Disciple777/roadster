@@ -228,6 +228,7 @@
       this.player.place(L - 18, 5.4, 0);
       this.traffic = new G.Traffic(this, S.traffic);
       this.rivals = null;
+      if (G.surfaces(G.TRACK.theme, Q)) { $('load-text').textContent = 'Laying down the desert…'; await G.warmSurfaces(this); }
       this.toMenu();
       let auto = null;
       try { auto = sessionStorage.getItem('rt-autostart'); sessionStorage.removeItem('rt-autostart'); } catch (e) { /* ignore */ }
