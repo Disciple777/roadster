@@ -50,7 +50,7 @@
 
   // ---------------- cloud save: settings, unlocked cars, records and courses follow the account ----------------
   // Every rt_ key in localStorage travels except these (the account itself, this browser's anonymous id, scratch state).
-  const LOCAL_ONLY = ['acct', 'tester', 'driverId', 'edClip', 'syncRev', 'syncDirty'];
+  const LOCAL_ONLY = ['acct', 'tester', 'driverId', 'edClip', 'perf', 'syncRev', 'syncDirty'];
   const synced = (k) => !LOCAL_ONLY.includes(k);
   const raw = { // localStorage without the change hook below
     get: (k) => { try { const v = localStorage.getItem('rt_' + k); return v == null ? undefined : JSON.parse(v); } catch (e) { return undefined; } },

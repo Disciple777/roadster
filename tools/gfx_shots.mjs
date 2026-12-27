@@ -61,11 +61,12 @@ const CHROME = ['C:/Program Files/Google/Chrome/Application/chrome.exe', 'C:/Pro
 const prof = fs.mkdtempSync(path.join(os.tmpdir(), 'gfx-'));
 const chrome = spawn(CHROME, ['--headless=new', '--remote-debugging-port=0', '--user-data-dir=' + prof, `--window-size=${WID},${HEI}`, '--use-angle=d3d11', '--ignore-gpu-blocklist', '--hide-scrollbars', '--mute-audio', '--no-first-run', '--host-resolver-rules=MAP localhost 127.0.0.1', 'about:blank'], { stdio: 'ignore' });
 const bye = async (code) => { chrome.kill(); server.close(); await new Promise((r) => setTimeout(r, 800)); try { fs.rmSync(prof, { recursive: true, force: true, maxRetries: 5 }); } catch { /* Chrome still letting go */ } process.exit(code); };
+const errors = [];
 try {
   let port; for (let i = 0; i < 100 && !port; i++) { await new Promise((r) => setTimeout(r, 100)); try { port = fs.readFileSync(path.join(prof, 'DevToolsActivePort'), 'utf8').split('\n')[0]; } catch { /* not yet */ } }
   const page = (await (await fetch(`http://127.0.0.1:${port}/json`)).json()).find((t) => t.type === 'page');
   const ws = new WebSocket(page.webSocketDebuggerUrl); await new Promise((r) => { ws.onopen = r; });
-  let id = 0; const wait = new Map(), errors = [];
+  let id = 0; const wait = new Map();
   ws.onmessage = (e) => { const m = JSON.parse(e.data); if (m.id) { wait.get(m.id)(m); wait.delete(m.id); } else if (m.method === 'Runtime.exceptionThrown') errors.push(m.params.exceptionDetails.exception?.description || m.params.exceptionDetails.text); else if (m.method === 'Runtime.consoleAPICalled' && m.params.type === 'error') errors.push(m.params.args.map((a) => a.value || a.description).join(' ').slice(0, 600)); };
   const cdp = (method, params = {}) => new Promise((r) => { const k = ++id; wait.set(k, r); ws.send(JSON.stringify({ id: k, method, params })); });
   const js = async (code) => { const r = await cdp('Runtime.evaluate', { expression: `(async()=>{${code}})()`, awaitPromise: true, returnByValue: true }); if (r.result.exceptionDetails) throw new Error(r.result.exceptionDetails.exception?.description || 'js error'); return r.result.result.value; };
@@ -80,12 +81,17 @@ try {
     const g = G.game; if (!g || g.state === 'loading') throw new Error('the game did not load: ' + document.getElementById('load-text').textContent);
     if (window.G.texturesReady) await window.G.texturesReady();
     ${arg('eval') ? fs.readFileSync(String(arg('eval')), 'utf8') : ''}
+    ${arg('page') ? 'return;' : ''}
     g.startRace('free'); g.renderer.setAnimationLoop(null);
     window.T0 = performance.now(); window.step = (n) => { for (let i = 0; i < n; i++) { T0 += 16.7; g.frame(T0); } };
     window.aim = (ds, cam) => { const tr = g.track, c = g.camera, P = ([a, l, h]) => { const q = tr.sample(ds + a, {}); return [q.x + q.rx * l, tr.heightAt(ds + a) + h, q.z + q.rz * l]; };
       c.fov = cam.fov; c.updateProjectionMatrix(); c.position.set(...P(cam.pos)); c.up.set(0, 1, 0); c.lookAt(...P(cam.look)); c.updateMatrixWorld(); };
     window.put = (ds, lat) => { const p = g.player; p.place(ds, lat, 0); p.vel.set(0, 0, 0); };
     window.draw = () => { const rc = g.reflCam; g.reflCam = null; g.render(); g.reflCam = rc; };`);
+  if (arg('page')) { // --page: a picture of the whole page, menus included, after --eval
+    await new Promise((r) => setTimeout(r, 700)); fs.mkdirSync(OUT, { recursive: true }); const f = path.join(OUT, arg('page') + '.png');
+    fs.writeFileSync(f, Buffer.from((await cdp('Page.captureScreenshot', { format: 'png' })).result.data, 'base64')); console.log('  ' + f); await bye(0);
+  }
   console.log(`loaded ${TRACK} from ${ROOT} in ${((Date.now() - t0) / 1000).toFixed(1)} s`);
   console.log('first frames (ms): ' + await js(`const o = [], gl = g0().renderer.getContext(), px = new Uint8Array(4); function g0() { return G.game; } for (let i = 0; i < 4; i++) { const a = performance.now(); step(1); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); o.push(Math.round(performance.now() - a)); } return o.join(', ');`));
   const only = arg('only') ? String(arg('only')).split(',') : null;

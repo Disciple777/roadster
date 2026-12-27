@@ -105,7 +105,8 @@
       try { this.mpGuest = (JSON.parse(sessionStorage.getItem('rt-mp') || 'null') || {}).act === 'join'; } catch (e) { this.mpGuest = false; }
       if (!this.mpGuest && !G.trackOpen(this.settings.track) && !(G.tourState() && G.isFull())) this.settings.track = 'city'; // the free web demo's circuits only
       if (this.settings.lapsV !== 2) { Object.assign(this.settings, { laps: 2, courseLaps: 1, lapsV: 2 }); G.store.set('settings', this.settings); }
-      this.Q = QUALITY[this.settings.quality] || QUALITY.high;
+      this.perf = new G.Perf(this); // slow-device watch: may build the track with a lower setting than the one chosen (js/perf.js)
+      this.Q = QUALITY[this.perf.built];
       this.state = 'loading';
       this.mode = 'race';
       this.timeScale = 1;
@@ -228,6 +229,7 @@
       this.player.place(L - 18, 5.4, 0);
       this.traffic = new G.Traffic(this, S.traffic);
       this.rivals = null;
+      this.perf.apply(); this.perf.wire();
       if (G.surfaces(G.TRACK.theme, Q)) { $('load-text').textContent = 'Laying down the desert…'; await G.warmSurfaces(this); }
       this.toMenu();
       let auto = null;
@@ -550,7 +552,8 @@
 
     saveSettings(key) {
       G.store.set('settings', this.settings);
-      if (key === 'quality' || key === 'touchUI') $('reload-note').classList.remove('hidden');
+      if (key === 'quality') this.perf.reset();
+      if (key === 'quality' || key === 'touchUI') { this.reloadFor = true; $('reload-note').classList.remove('hidden'); }
       if (key === 'tod') this.applyTod();
       if (key === 'camera') this.camMode = this.settings.camera;
     }
@@ -678,10 +681,18 @@
       }
       for (const o of [...(this.headlights || []), ...(this.headTargets || [])]) m.group.add(o);
       if (this.jetLight) m.group.add(this.jetLight);
-      if (this.reflRT) { m.paint.envMap = m.glass.envMap = this.reflRT.texture; m.paint.envMapIntensity = 1.4; }
+      if (this.reflRT) this.carReflections(m);
       this.scene.add(m.group);
       this.playerModel = m;
       if (this.player) this.player.model = m;
+    }
+
+    // the live reflections, or (when optimizing) the scene's fixed ones
+    carReflections(m) {
+      const live = !this.perf.opt.noRefl, map = live ? this.reflRT.texture : null;
+      if (m.paint.envMap === map) return;
+      m.paint.envMap = m.glass.envMap = map; m.paint.envMapIntensity = live ? 1.4 : 1;
+      m.paint.needsUpdate = m.glass.needsUpdate = true; this.reflN = 0;
     }
 
     // leave a locked-car preview: back to the car you can drive
@@ -821,6 +832,7 @@
       this.player.frozen = true;
       this.timeScale = 1;
       this.updateBestUI();
+      this.perf.onMenu();
     }
 
     // opt.s0: start the run at this point of the lap (the editor's TEST HERE)
@@ -1458,6 +1470,7 @@
     // ---------------- loop ----------------
     frame(now) {
       if (window.innerWidth !== this._w || window.innerHeight !== this._h) this.resize();
+      this.perf.tick(now);
       let dt = Math.max(0, Math.min(0.05, (now - this.last) / 1000));
       this.last = now;
       G.HOLO.uniforms.t.value = now / 1000;
@@ -1879,11 +1892,16 @@
     }
 
     render() {
-      if (this.reflCam && this.reflN++ % (this.Q.level >= 5 ? 2 : 3) === 0) {
-        const grp = this.playerModel.group, sm = this.renderer.shadowMap, au = sm.autoUpdate;
+      // one of the six sides per frame, all six from the same spot: all at once is as much work as a whole frame
+      if (this.reflCam && !this.perf.opt.noRefl) {
+        const r = this.renderer, grp = this.playerModel.group, sm = r.shadowMap, au = sm.autoUpdate, k = this.reflN++ % 6;
         grp.visible = false; sm.autoUpdate = false;
-        this.reflCam.position.copy(grp.position).y += 0.9;
-        this.reflCam.update(this.renderer, this.scene);
+        if (k === 0) { this.reflCam.position.copy(grp.position).y += 0.9; this.reflCam.updateMatrixWorld(); }
+        if (this.reflN === 1) this.reflCam.update(r, this.scene);
+        else {
+          const was = r.getRenderTarget(); r.setRenderTarget(this.reflRT, k); r.render(this.scene, this.reflCam.children[k]); r.setRenderTarget(was);
+          if (k === 5) this.reflRT.texture.needsPMREMUpdate = true; // the set is complete: show it
+        }
         grp.visible = true; sm.autoUpdate = au;
       }
       if (this.composer) this.composer.render(); else this.renderer.render(this.scene, this.camera);

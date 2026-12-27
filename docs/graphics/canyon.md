@@ -37,4 +37,7 @@ Whole frame, 1920x1080, GTX 970, middle value over 36 frames:
 60 frames per second needs 16.7 ms or less, so ultra on this older card now sits right around that line.
 01-start varies between runs (an earlier one gave 14.3 before, 16.1 after). Not yet timed on a real phone.
 
+**Later:** the car's live reflections now draw one side per frame instead of all six at once, on every track. Ultra on the same
+views went to 17.0, 14.5, 15.8 and 14.3 ms, about where it was before the new graphics; high is 13.1 to 14.7 ms.
+
 Files to download the first time: about 6 MB on high and ultra, 2.4 MB on low and medium.

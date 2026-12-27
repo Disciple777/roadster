@@ -71,3 +71,24 @@ blue streaks, laid over everything at a larger scale so the repeats don't show.
   compiles everything behind the loading screen. Materials that differ only in numbers must share one shader (pass `values`).
 - One impossible value in a bump calculation spreads through the glow effect into a big black patch. `js/pbr.js` guards against it.
 - The sky and the shape of large objects matter as much as the textures: the arch only looked like rock once its outline was rough.
+
+## What effects cost
+
+Canyon, ultra, 1920x1080, GTX 970, added to each frame. Those marked * are quick prototypes that are not in the game.
+
+| Effect | Cost |
+| --- | --- |
+| Live car reflections, all six sides at once | 15.2 ms per refresh (about 7.6 ms per frame at every second frame). Now one side per frame |
+| Planar reflection at half resolution* | 6.4 ms, only where the mirror is in view |
+| Screen-space ambient occlusion (GTAO, 8 samples)* | 3 ms (3.8 ms on medium), the same at half resolution |
+| Bloom | 1.1 ms |
+| Volumetric fog, 24 steps at half resolution* | 1.1 ms |
+| Shadow map | 0.5 ms |
+| Speed blur | 0.3 ms |
+
+## Slow devices
+
+`js/perf.js` watches the frame rate while racing: below 45 for about 12 seconds, it offers to optimize. SETTINGS has the same switch
+("Optimize for speed"). It goes down `LEVELS` until the game holds 50: resolution, live reflections, blur, glow and smoke at once, then
+the track built with a lower GRAPHICS setting at the next load. It is remembered per track on that device only, and never changes traffic
+or physics. A new expensive effect should get its own flag in `LEVELS`.
