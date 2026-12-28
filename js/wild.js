@@ -249,7 +249,7 @@
       g.setAttribute('position', new T.BufferAttribute(pos, 3));
       g.setIndex(new T.BufferAttribute(idx.subarray(0, q), 1));
       g.computeVertexNormals();
-      const ground = new T.Mesh(g, (W.landMat = surf ? (atit ? G.pbrHighland(surf) : G.pbrLand(surf)) : landMaterial(theme)));
+      const ground = new T.Mesh(g, (W.landMat = surf ? (atit ? G.pbrHighland(surf) : alps ? G.pbrAlpine(surf) : G.pbrLand(surf)) : landMaterial(theme)));
       ground.receiveShadow = Q.shadows; ground.frustumCulled = false;
       scene.add(ground);
     }
@@ -326,7 +326,7 @@
       for (let i = i0 + 3; i < i1 - 2; i += 6) pools.push(i % N);
       if (side) {
         // gallery: concrete roof slab with snow on it, pillars along the open side
-        g.add(new T.Mesh(strip(i0, i1, -WO - 1.2, h + 1.0, WO + 1.2, h + 1.0, 8), new T.MeshStandardMaterial({ color: 0xeef2f6, roughness: 0.9 })));
+        g.add(new T.Mesh(strip(i0, i1, -WO - 1.2, h + 1.0, WO + 1.2, h + 1.0, 8), surf ? W.landMat : new T.MeshStandardMaterial({ color: 0xeef2f6, roughness: 0.9 })));
         g.add(new T.Mesh(strip(i0, i1, side * (WO + 1.2), h + 1.0, side * (WO + 1.2), h - 1.2, 8), conc));
         const cnt = Math.floor((i1 - i0) / 5), pil = new T.InstancedMesh(new T.BoxGeometry(1.1, 1, 1.4), conc, cnt);
         for (let k = 0; k < cnt; k++) {
@@ -531,7 +531,7 @@
       }
       const geo = new T.BufferGeometry(); geo.setAttribute('position', new T.Float32BufferAttribute(pos, 3)); geo.setIndex(idx); geo.computeVertexNormals();
       let river = null;
-      if (surf) { const time = { value: 0 }; anim.push((dt) => { time.value += dt; }); river = G.pbrRiver(surf, surf.n(atit ? 'water' : 'sand'), time); }
+      if (surf) { const time = { value: 0 }; anim.push((dt) => { time.value += dt; }); river = G.pbrRiver(surf, surf.n(atit ? 'water' : alps ? 'snow' : 'sand'), time, alps); }
       const water = new T.Mesh(geo, river || new T.MeshStandardMaterial({ color: alps ? 0x7fa8bd : 0x3a8c96, roughness: alps ? 0.3 : 0.12, metalness: 0.1, emissive: alps ? 0x0c1820 : 0x082226, side: T.DoubleSide }));
       scene.add(water);
     }
@@ -584,7 +584,7 @@
         }
       } else if (sp.kind === 'trestle' || sp.kind === 'viaduct') {
         const E = 320, via = sp.kind === 'viaduct';
-        const deckMat = via ? new T.MeshStandardMaterial({ color: 0x8d8a83, roughness: 0.95 }) : steel;
+        const deckMat = via && surf ? G.pbrBuilt(surf, 'stone', { size: 5.2 }) : via ? new T.MeshStandardMaterial({ color: 0x8d8a83, roughness: 0.95 }) : steel;
         const deck = new T.Mesh(new T.BoxGeometry(2 * E, sp.y1 - sp.y0, 6), deckMat); deck.position.y = (sp.y0 + sp.y1) / 2; g.add(deck);
         for (const sg of [-0.9, 0.9]) { const rail = new T.Mesh(new T.BoxGeometry(2 * E, 0.25, 0.15), steel); rail.position.set(0, sp.y1 + 0.12, sg); g.add(rail); }
         // legs (lattice towers) or stone piers, never inside the road corridor
@@ -903,7 +903,7 @@
     };
     const offRoad = (d, pad) => d > WO + pad;
     const notChasm = (x, z) => !tr.gaps.some((g) => { const c = tr.sample(g.s0 + g.len / 2, {}); return Math.hypot(x - c.x, z - c.z) < g.len + 40; });
-    // the realistic Lake Atitlán: pines and broad-leaved trees, boulders, maize fields, coffee, maguey, bougainvillea, grass
+    // Lake Atitlán and Alpine with realistic surfaces: trees, boulders, small plants. At the lake: pines and broad-leaved trees, boulders, maize fields, coffee, maguey, bougainvillea, grass
     function highland(trees, houses, rocks) {
       // planted in patches of land: the ones out of sight are skipped, far ones get the light shape, and small plants vanish
       const patches = [], V3 = new T.Vector3(); game.camera.layers.enable(2); // layer 2: too small to show in the car's paint
@@ -923,9 +923,10 @@
       for (let k = 0; k < want * 8 && all.length < want; k++) {
         let x, z; if (k % 3) { const p = tr.sample(r() * tr.length, {}), lat = (r() < 0.5 ? -1 : 1) * (WO + 7 + r() * r() * 330); x = p.x + p.rx * lat; z = p.z + p.rz * lat; } else { const c = all[Math.floor(r() * all.length)]; x = c[0] + (r() - 0.5) * 34; z = c[2] + (r() - 0.5) * 34; } // along the road, or next to another tree
         const y = hAt(x, z), d = distAt(x, z), big = vnoise(x / 95, z / 95);
-        if (d < WO + 6 || y < 1.5 || y > 480 || slopeAt(x, z) > 0.85 || (k % 3 && big < 0.42) || !clear(x, z, 9) || !notChasm(x, z)) continue;
+        if (d < WO + 6 || y < (alps ? -2 : 1.5) || y > (alps ? 270 : 480) || slopeAt(x, z) > 0.85 || (k % 3 && big < 0.42) || !clear(x, z, 9) || !notChasm(x, z)) continue;
         all.push([x, y, z, r()]);
       }
+      if (alps) spruces(all, plant); else {
       const bark = G.pbrWall(surf, { color: 0x54402f, roughness: 1 }, 0.9), kinds = hi ? [['pine', 3, 120], ['pine', 8, 104], ['oak', 5, 96], ['oak', 12, 84]] : [['pine', 3, 60], ['oak', 5, 54]], mats = { pine: G.pbrLeaves(surf, 'needles'), oak: G.pbrLeaves(surf, 'leaves') };
       kinds.forEach(([kind, seed, cards], n) => {
         const geo = G.cardTree(kind, seed, cards), far = G.cardTree(kind, seed, kind === 'pine' ? 30 : 24, 1.75);
@@ -934,6 +935,7 @@
         plant(geo.fol, mats[kind], list, put, 0.85, 0.45, { light: far.fol, shadow: true });
         plant(geo.trunk, bark, list, put, 0, 0, { light: far.trunk, gone: 380, shadow: true });
       });
+      }
       // boulders
       const put = (c, m) => { const k = (0.8 + c[3] * c[3] * 4) * 1.2; m.compose(ps.set(c[0], c[1] + k * 0.12, c[2]), qq.setFromEuler(eu.set((c[3] * 31 % 1 - 0.5) * 0.7, c[3] * 90, (c[3] * 57 % 1 - 0.5) * 0.7)), sc.set(k * 1.25, k * 0.95, k * 1.1)); };
       if (surf.detail) for (let n = 0; n < 3; n++) sculpted('lava' + (n + 1), rocks.filter((c, k) => k % 3 === n), put); else instance(new T.DodecahedronGeometry(1, 1), rockMat, rocks, put);
@@ -941,7 +943,7 @@
       const spots = (count, near, far, ok = () => true) => {
         const out = []; for (let k = 0; k < count * 4 && out.length < count; k++) {
           const p = tr.sample(r() * tr.length, {}), lat = (r() < 0.5 ? -1 : 1) * (WO + near + r() * r() * far), x = p.x + p.rx * lat, z = p.z + p.rz * lat, y = hAt(x, z);
-          if (distAt(x, z) > WO + 1 && y > 0.8 && slopeAt(x, z) < 0.7 && clear(x, z, 5) && notChasm(x, z) && ok(x, z)) out.push([x, y, z, r()]);
+          if (distAt(x, z) > WO + 1 && y > (alps ? -2 : 0.8) && slopeAt(x, z) < 0.7 && clear(x, z, 5) && notChasm(x, z) && ok(x, z)) out.push([x, y, z, r()]);
         } return out;
       };
       const plants = (name, list, w, h, a = 0.8, b = 0.4, cards = 3) => {
@@ -949,6 +951,11 @@
         plant(G.plantCards(cards, w, h), mat, list, (c, mm) => { const k = 0.6 + c[3] * 0.8; mm.compose(ps.set(c[0], c[1] - 0.06, c[2]), qq.setFromAxisAngle(up, c[3] * 50), sc.set(k, k * (0.8 + 0.4 * G.wrap(c[3] * 13, 1)), k)); }, a, b, { size: hi ? 260 : 420, gone: h * (hi ? 230 : 110), shadow: Q.level >= 5 && h > 1.2 });
       };
       const few = dens * (hi ? 1 : 0.4);
+      if (alps) { // what still stands above the snow
+        plants('tuft', spots(Math.round(1500 * few), 1.4, 70, (x, z) => vnoise(x / 30, z / 30) > 0.52), 0.9, 0.55, 0.85, 0.3);
+        plants('twigs', spots(Math.round(800 * few), 2, 120, (x, z) => vnoise(x / 45, z / 45) > 0.5), 1.0, 1.5, 1.7, 0.8);
+        return;
+      }
       plants('tuft', spots(Math.round(7000 * few), 1.4, 60), 1.0, 0.62, 0.85, 0.5);
       plants('bush', spots(Math.round(1700 * few), 3, 130, (x, z) => vnoise(x / 40, z / 40) > 0.45), 2.3, 1.9);
       plants('agave', spots(Math.round(420 * few), 2, 70), 2.1, 1.35, 0.85, 0.3);
@@ -964,6 +971,46 @@
         }
       }
       plants('maize', maize, 1.7, 2.2, 0.8, 0.45, 2);
+    }
+
+    // Alpine's spruces, in three shapes, plus small young ones
+    function spruces(all, plant) {
+      const hi = Q.level >= 4, mat = G.pbrBough(surf), bark = G.pbrWall(surf, { color: 0x4a3a30, roughness: 1 }, 0.9);
+      const kinds = hi ? [[3, { whorls: 19, cards: 9, R: 2.6, H: 14 }], [8, { whorls: 16, cards: 10, R: 2.9, H: 11 }], [21, { whorls: 21, cards: 8, R: 2.2, H: 15 }]] : [[3, { whorls: 11, cards: 7, R: 2.7, H: 13, big: 1.25, bent: false }]];
+      kinds.forEach(([seed, o], n) => {
+        const geo = G.spruceTree(seed, o), far = G.spruceTree(seed, Object.assign({}, o, { whorls: 9, cards: 5, big: 1.8, bent: false }));
+        const list = all.filter((c) => Math.floor(G.wrap(c[3] * 7919, 1) * kinds.length) === n);
+        const put = (c, m) => { const h = G.wrap(c[3] * 541, 1), k = h < 0.18 ? 0.28 + h : 0.58 + h * 0.6; m.compose(ps.set(c[0], c[1] - 0.3, c[2]), qq.setFromAxisAngle(up, h * 40), sc.set(k * (0.9 + 0.25 * G.wrap(h * 7, 1)), k * (0.88 + 0.3 * G.wrap(h * 13, 1)), k)); };
+        plant(geo.fol, mat, list, put, 0.8, 0.4, { light: far.fol, lightAt: hi ? 150 : 90, shadow: true });
+        plant(geo.trunk, bark, list, put, 0, 0, { gone: 260, shadow: true });
+      });
+    }
+    // Alpine's chalets: plastered ground floor, dark timber above, a wide roof under deep snow, shutters, balcony, chimney
+    function chalets(ch) {
+      const wood = [], plaster = [], glow = [], frame = [], snow = [], q2 = new T.Quaternion(), ax = new T.Vector3(0, 0, 1), o = new T.Vector3();
+      const put = ([c, x, y, z, w, h, d, roll = 0], m) => m.compose(o.set(x, y, z).applyAxisAngle(up, c[4]).add(ps.set(c[0], c[1], c[2])), qq.setFromAxisAngle(up, c[4]).multiply(q2.setFromAxisAngle(ax, roll)), sc.set(w, h, d));
+      const gables = [];
+      for (const c of ch) {
+        const w = 9 + c[3] * 4, d = 8.5 + c[3] * 4, h1 = 2.7, h2 = 2.5 + c[3] * 1.2, top = h1 + h2, tilt = 0.42, rise = (w / 2) * Math.tan(tilt), over = 1.5, half = (w / 2 + over) / Math.cos(tilt);
+        plaster.push([c, 0, h1 / 2 - 0.6, 0, w, h1 + 1.2, d]); wood.push([c, 0, h1 + h2 / 2, 0, w + 0.24, h2, d + 0.24]); gables.push([c, 0, top, 0, w + 0.24, rise, d + 0.24]);
+        for (const s of [-1, 1]) {
+          const mx = s * (w / 2 + over) / 2, my = top + rise - Math.tan(tilt) * (w / 2 + over) / 2;
+          wood.push([c, mx, my + 0.1, 0, half, 0.2, d + 3, -s * tilt]); snow.push([c, mx, my + 0.42, 0, half + 0.06, 0.5, d + 3.1, -s * tilt]);
+          const z = s * (d / 2 + 0.14), one = (x, y, ww, hh, lit) => { // a window: frame, pane, shutters
+            frame.push([c, x, y, z, ww + 0.24, hh + 0.24, 0.12]); (lit ? glow : wood).push([c, x, y, z + s * 0.05, ww, hh, 0.1]); frame.push([c, x, y, z + s * 0.11, 0.08, hh, 0.04]);
+            for (const t of [-1, 1]) wood.push([c, x + t * (ww * 0.78 + 0.12), y, z + s * 0.02, ww * 0.42, hh + 0.2, 0.1]);
+          };
+          for (let k = 0; k < 3; k++) { const x = (k - 1) * w * 0.3; one(x, 1.45, 1.05, 1.15, (c[3] * 37 + k + s) % 1 < 0.75); one(x, h1 + 1.5, 1.05, 1.3, (c[3] * 53 + k * 0.37 + (s > 0 ? 0.2 : 0)) % 1 < 0.7); }
+          one(0, top + rise * 0.36, 0.95, 0.95, c[3] > 0.4);
+          wood.push([c, 0, h1 + 0.05, s * (d / 2 + 0.75), w * 0.94, 0.16, 1.3], [c, 0, h1 + 0.95, s * (d / 2 + 1.36), w * 0.94, 0.12, 0.1], [c, 0, h1 + 0.5, s * (d / 2 + 1.36), w * 0.94, 0.42, 0.06]); snow.push([c, 0, h1 + 1.06, s * (d / 2 + 1.36), w * 0.94, 0.12, 0.2]);
+          for (const t of [-1, 1]) wood.push([c, t * w * 0.46, h1 + 0.5, s * (d / 2 + 1.36), 0.14, 1, 0.14]);
+        }
+        plaster.push([c, w * 0.22, top + rise + 0.2, d * 0.18, 0.9, 2.4, 0.9]); snow.push([c, w * 0.22, top + rise + 1.5, d * 0.18, 1.05, 0.3, 1.05]);
+      }
+      const box = new T.BoxGeometry(1, 1, 1), timber = G.pbrBuilt(surf, 'wood', { size: 2.1, snow: 0.55 });
+      const tri = new T.BufferGeometry().setFromPoints([[-0.5, 0, 0.5], [0.5, 0, 0.5], [0, 1, 0.5], [0.5, 0, -0.5], [-0.5, 0, -0.5], [0, 1, -0.5]].map((p) => new T.Vector3(...p))); tri.computeVertexNormals(); // the two gable ends
+      instance(box, timber, wood, put); instance(tri, timber, gables, put); instance(box, G.pbrWall(surf, { color: 0xd8d2c6, roughness: 0.95 }), plaster, put); instance(box, new T.MeshStandardMaterial({ color: 0xe8e4da, roughness: 0.9 }), frame, put).castShadow = false; instance(box, G.pbrBuilt(surf, 'snow', { size: 6, snow: 0 }), snow, put);
+      W.chaletWin = instance(box, new T.MeshBasicMaterial({ color: new T.Color(1.5, 0.85, 0.34), toneMapped: false }), glow, put); W.chaletWin.castShadow = false;
     }
 
     if (isle) {
@@ -1206,7 +1253,7 @@
       const tc = new T.Color();
       species.forEach((sp, k) => {
         const list = bySp[k];
-        if (!list.length || (atit && surf)) return; // the realistic lake has its own trees: highland() below
+        if (!list.length || surf) return; // with realistic surfaces: highland() below
         const place = (c, m) => {
           const h = G.wrap(c[3] * 7919, 1), sc0 = (k === 2 ? 0.7 : 0.75) + h * 0.7;
           m.compose(ps.set(c[0], c[1] - 0.4, c[2]), qq.setFromAxisAngle(up, h * 40), sc.set(sc0, sc0 * (0.9 + G.wrap(h * 13, 1) * 0.3), sc0));
@@ -1330,7 +1377,7 @@
         if (distAt(x, z) < WO + 7 || slopeAt(x, z) > 0.2 || ((fjord || atit) && hAt(x, z) < 0.3) || !notChasm(x, z) || ch.some((c) => Math.hypot(c[0] - x, c[2] - z) < 16)) continue;
         ch.push([x, hAt(x, z), z, R(), yawOf(p)]);
       }
-      if (atit) pueblo(ch); else {
+      if (atit) pueblo(ch); else if (surf) chalets(ch); else {
         const walls = new T.BoxGeometry(1, 1, 1).translate(0, 0.5, 0);
         const roofG = new T.CylinderGeometry(0.62, 0.62, 1, 3, 1).rotateZ(Math.PI / 2).rotateX(Math.PI / 6 + Math.PI); roofG.scale(1, 0.62, 1.15);
         const sizes = ch.map((c) => [9 + c[3] * 6, 5 + c[3] * 3, 8 + c[3] * 4]);
@@ -1341,7 +1388,7 @@
         W.chaletWin = instance(new T.BoxGeometry(1, 1, 1), winM, ch, (c, m, k) => { const [w, h, d2] = sizes[k]; m.compose(ps.set(c[0], c[1] + h * 0.45, c[2]), qq.setFromAxisAngle(up, c[4]), sc.set(w * 0.7, 1.1, d2 + 0.08)); });
       }
       const rocks = placeScatter(Math.round(260 * dens), (x, z, d, y) => offRoad(d, 3) && d < 500 && (!fjord || y > -1));
-      if (atit && surf) highland(kept, ch, rocks); else instance(new T.DodecahedronGeometry(1, 0), rockMat, rocks, (c, m) => {
+      if (surf) highland(kept, ch, rocks); else instance(new T.DodecahedronGeometry(1, 0), rockMat, rocks, (c, m) => {
         const k = 1 + c[3] * c[3] * 5; m.compose(ps.set(c[0], c[1] + k * 0.2, c[2]), qq.setFromEuler(eu.set(c[3] * 3, c[3] * 9, c[3] * 5)), sc.set(k * 1.3, k, k * 1.1));
       });
     }

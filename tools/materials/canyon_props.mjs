@@ -6,10 +6,10 @@
 import fs from 'node:fs'; import path from 'node:path';
 import { open, AGENT } from './craft.mjs';
 const arg = (k, d) => { const i = process.argv.indexOf('--' + k); return i < 0 ? d : process.argv[i + 1]; };
-const TR = arg('track', 'canyon'), LAVA = TR === 'atitlan'; // which track's rock
+const TR = arg('track', 'canyon'), ALPS = TR === 'alps', LAVA = TR === 'atitlan' || ALPS; // which track's rock (alps: the lake's shapes in grey; copy lava*_low.glb, _normal.png and _ao.png over)
 const only = arg('only', LAVA ? 'lava1,lava2,lava3' : 'boulder1,boulder2,hoodoo1,hoodoo2,saguaro').split(','), size = +arg('size', 1024), preview = arg('preview');
 const ROOT = AGENT('TextureCraft');
-for (const m of ['cliff', LAVA ? 'earth' : 'sand']) { // each app only sees its own folder
+for (const m of ['cliff', ALPS ? 'scree' : LAVA ? 'earth' : 'sand']) { // each app only sees its own folder
   const from = path.join(AGENT('MaterialCraft'), TR, m), to = path.join(ROOT, TR, 'mat', m); fs.mkdirSync(to, { recursive: true });
   for (const f of fs.readdirSync(from)) if (/baseColor|normal|roughness/i.test(f)) fs.copyFileSync(path.join(from, f), path.join(to, f));
 }
@@ -33,9 +33,9 @@ const make = async (name) => {
       const rock = await fill({ name: 'cliff sandstone', roughness: 0.9 });
       for (const ch of ['baseColor', 'normal', 'roughness']) { await c.tc('resource_import', { path: `${TR}/mat/cliff/cliff_${ch}.png` }); await run('layer.fill.set', { layer: rock, channel: ch, image: `cliff_${ch}.png` }); }
       await run('layer.fill.projection', { layer: rock, projection: 'triplanar', scale: k });
-      await fill({ name: 'dirt in the cavities', color: LAVA ? '#33291f' : '#5a2f1e', roughness: 0.95 }, 'dirt_cavities', { baseColor: { mode: 'Normal', opacity: 0.6 } });
-      await fill({ name: 'worn edges', color: LAVA ? '#b5a893' : '#e3b48a', roughness: 0.85 }, 'edges_soft', { baseColor: { mode: 'Normal', opacity: 0.45 } });
-      await fill({ name: LAVA ? 'moss' : 'dust', color: LAVA ? '#5d6b34' : '#d3a578', roughness: 1 }, 'dust_top', { baseColor: { mode: 'Normal', opacity: 0.6 } });
+      await fill({ name: 'dirt in the cavities', color: ALPS ? '#26282c' : LAVA ? '#33291f' : '#5a2f1e', roughness: 0.95 }, 'dirt_cavities', { baseColor: { mode: 'Normal', opacity: 0.6 } });
+      await fill({ name: 'worn edges', color: ALPS ? '#b9babd' : LAVA ? '#b5a893' : '#e3b48a', roughness: 0.85 }, 'edges_soft', { baseColor: { mode: 'Normal', opacity: 0.45 } });
+      await fill({ name: ALPS ? 'lichen' : LAVA ? 'moss' : 'dust', color: ALPS ? '#8f9183' : LAVA ? '#5d6b34' : '#d3a578', roughness: 1 }, 'dust_top', { baseColor: { mode: 'Normal', opacity: 0.6 } });
     }
     const out = await c.tc('textures_export', { dir: `${TR}/out/${name}`, preset: 'Document channels + Normal + AO (No Alpha)', size, format: 'png' });
     await c.tc('project_save', { path: `${TR}/${name}.tcraft` });

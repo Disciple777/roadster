@@ -100,7 +100,7 @@
     const sky = new T.Mesh(new T.SphereGeometry(3000, 32, 16), skyMat); city.skyU = skyMat.uniforms;
     sky.frustumCulled = false; sky.renderOrder = -10;
     scene.add(sky);
-    const wild = !!G.TRACK.wild, fogK = (G.TRACK.fogK || 1) * (G.TRACK.theme === 'atitlan' && G.surfaces('atitlan', Q) ? 0.66 : 1); // open country: see further
+    const wild = !!G.TRACK.wild, fogK = (G.TRACK.fogK || 1) * (G.TRACK.theme === 'atitlan' && G.surfaces('atitlan', Q) ? 0.66 : G.TRACK.theme === 'alps' && G.surfaces('alps', Q) ? 0.8 : 1); // open country: see further
     scene.fog = new T.FogExp2(tod.fog, tod.fogDensity * fogK);
     scene.background = new T.Color(tod.fog);
 
@@ -590,16 +590,17 @@
 
     // ---------- distant mountains silhouette ring (sunset reads better) ----------
     {
-      const mesas = !!G.surfaces(G.TRACK.theme, Q) && G.TRACK.theme === 'canyon', lake = !!G.surfaces(G.TRACK.theme, Q) && G.TRACK.theme === 'atitlan', segs = mesas ? 480 : 96, pos = [], idx = [];
+      const mesas = !!G.surfaces(G.TRACK.theme, Q) && G.TRACK.theme === 'canyon', lake = !!G.surfaces(G.TRACK.theme, Q) && G.TRACK.theme === 'atitlan', peaks = !!G.surfaces(G.TRACK.theme, Q) && G.TRACK.theme === 'alps', segs = mesas || peaks ? 480 : 96, pos = [], idx = [];
       for (let i = 0; i <= segs; i++) {
         const a = (i / segs) * Math.PI * 2, rr = 2200;
         let hgt = (60 + 90 * Math.abs(Math.sin(a * 3.0 + 1.0)) + 50 * Math.abs(Math.sin(a * 7.3)) + R() * 20) * (G.TRACK.theme === 'alps' || G.TRACK.theme === 'fjord' ? 2.6 : G.TRACK.theme === 'atitlan' ? 2.0 : G.TRACK.theme === 'isle' ? 0 : 1); // isle: open ocean to the horizon
         if (mesas) { hgt = 26; for (const [f, o, h] of [[5, 0.4, 118], [9, 1.9, 82], [14, 4.1, 56]]) hgt = Math.max(hgt, h * Math.pow(G.clamp((Math.sin(a * f + o) + 0.35 * Math.sin(a * f * 3.7 + o)) * 3.2 - 0.5, 0, 1), 0.7) + 4 * Math.sin(a * 41 + o) + 3 * Math.sin(a * 97)); }
+        if (peaks) { hgt = 110; for (const [f, o, h] of [[9, 0.4, 330], [14, 2.1, 270], [23, 4.4, 190]]) hgt = Math.max(hgt, h * (1 - Math.pow(Math.abs(Math.sin(a * f / 2 + o)), 0.8)) * (0.7 + 0.3 * Math.sin(a * 3 + o))); hgt += 16 * Math.abs(Math.sin(a * 61)) + 9 * Math.abs(Math.sin(a * 137 + 1)); } // sharp far-off summits
         pos.push(Math.cos(a) * rr, -10, Math.sin(a) * rr, Math.cos(a) * rr, hgt, Math.sin(a) * rr);
         if (i < segs) { const k = i * 2; idx.push(k, k + 2, k + 1, k + 1, k + 2, k + 3); }
       }
       const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(pos, 3)); g.setIndex(idx);
-      const mtn = new T.Mesh(g, new T.MeshBasicMaterial({ color: (city.mtnTint = (t, c) => mesas ? c.set(t.fog).lerp(new T.Color(0x9a6a56).multiplyScalar(t.stars ? 0.08 : 1), 0.5) : lake ? c.set(t.horizon).multiply(new T.Color(0.62, 0.76, 0.86)) : c.set(t.horizon).multiplyScalar(0.25))(tod, new T.Color()), side: T.DoubleSide, fog: false }));
+      const mtn = new T.Mesh(g, new T.MeshBasicMaterial({ color: (city.mtnTint = (t, c) => mesas ? c.set(t.fog).lerp(new T.Color(0x9a6a56).multiplyScalar(t.stars ? 0.08 : 1), 0.5) : lake ? c.set(t.horizon).multiply(new T.Color(0.62, 0.76, 0.86)) : peaks ? c.set(t.horizon).lerp(new T.Color(t.fog), 0.45).multiply(new T.Color(0.8, 0.86, 1.0)) : c.set(t.horizon).multiplyScalar(0.25))(tod, new T.Color()), side: T.DoubleSide, fog: false }));
       city.mtnMat = mtn.material;
       mtn.position.set((track.minX + track.maxX) / 2, 0, (track.minZ + track.maxZ) / 2);
       scene.add(mtn);

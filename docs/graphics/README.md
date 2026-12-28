@@ -1,6 +1,6 @@
 # Realistic graphics: how a track gets them
 
-Done: the Canyon ([canyon.md](canyon.md)) and Lake Atitlán ([atitlan.md](atitlan.md)), each with what was made, numbers and before/after pictures. This page is the process,
+Done: the Canyon ([canyon.md](canyon.md)), Lake Atitlán ([atitlan.md](atitlan.md)) and Alpine ([alps.md](alps.md)), each with what was made, numbers and before/after pictures. This page is the process,
 to repeat for the next tracks. The textures are made in ArtCraft: **MaterialCraft** for surfaces that tile (rock, sand, road,
 concrete, plants) and **TextureCraft** for single objects (boulders, rock towers, cactus). Both are driven through MCP by scripts,
 so everything can be remade or changed by editing a script and running it again. Nothing about driving, collisions or lap times changes.
@@ -22,8 +22,9 @@ so everything can be remade or changed by editing a script and running it again.
 5. **Turn it on.** Add the track to `SETS` in `js/pbr.js` (name: average colour, shown until the file arrives). That alone switches the
    track's road, walls and sky. Raise `V` there whenever the files change, or browsers keep the old ones.
    Add its loose dirt to `DIRT` and see-through plants to `CARDS` there too. What needs its own version per track: the land shader
-   (`G.pbrLand` desert, `G.pbrHighland` green hills), water (`G.pbrRiver`, `G.pbrLake`), the skyline in `js/city.js`, and in `js/wild.js` the
+   (`G.pbrLand` desert, `G.pbrHighland` green hills, `G.pbrAlpine` snowy mountains), water (`G.pbrRiver`, `G.pbrLake`), the skyline in `js/city.js`, and in `js/wild.js` the
    rocks and plants. Ready to reuse from `js/lake.js`: trees (`G.cardTree`, `G.pbrLeaves`), painted walls (`G.pbrWall`), the mirror lake.
+   From `js/alps.js`: spruces (`G.spruceTree`, `G.pbrBough`), timber and masonry (`G.pbrBuilt`). Snow on roads, concrete and rocks: add the track to `SNOWY`.
    Contact shadows and haze: add the track to `AIR` in `js/air.js` (height of the ground, how thick, dust colour). Look at it at sunset too.
 6. **Check.** After pictures with the same command. Then `--time` before and after, one run at a time; `--quality low` and `medium`
    for phones; another track, to see that it has not changed (moving traffic alone makes City and Highway differ by up to 5%).
@@ -36,11 +37,12 @@ so everything can be remade or changed by editing a script and running it again.
 | What | Where |
 | --- | --- |
 | The kit (MCP connection, noise, node graphs) | `tools/materials/craft.mjs` |
+| Drawing leaves, branches and grass (`sprig`, `card`) | `tools/materials/draw.mjs` |
 | Recipes | `tools/materials/<track>.mjs`, `_props.py`, `_props.mjs` |
 | Editable MaterialCraft files | `tools/materials/sources/<track>/*.sbs` |
 | Editable TextureCraft files (about 70 MB each, not in git) | `Documents/ArtCraft/Agents/TextureCraft/<track>/*.tcraft` |
 | What the game loads | `textures/<track>/` |
-| Shaders | `js/pbr.js`, `js/lake.js` |
+| Shaders | `js/pbr.js`, `js/lake.js`, `js/alps.js` |
 
 `_c.webp` is colour. `_n.webp` is packed: red and green are the bumps, blue is the roughness. `wear.webp`: red cracks, green blotches,
 blue streaks, laid over everything at a larger scale so the repeats don't show.
@@ -64,7 +66,7 @@ blue streaks, laid over everything at a larger scale so the repeats don't show.
 - MaterialCraft has no ready-made noise nodes. `Fn` in the kit writes noise and cells as maths in a Pixel processor. Those are slow: make one
   small tile, then repeat and layer it with the normal nodes.
 - The app recalculates after every edit. Send the graph in batches (256 steps at most): 65 s became 7.5 s.
-- One pixel program can hold 4096 steps: split many leaves or needles over several and lay them on each other (`sprig` in `atitlan.mjs`).
+- One pixel program can hold 4096 steps: split many leaves or needles over several and lay them on each other (`sprig` in `draw.mjs`).
 - The exports are big (about 45 MB a surface at 2048) and go to C:. When that disk is full the export fails with "os error 112".
   After packing, the PNGs can go (the `.sbs` files and the script make them again). Set `TEMP` to a folder on D: and use `--out` there when filming.
 - TextureCraft's `--preview` picture can hang without a window. Leave it out; the textures are exported before it.
@@ -75,11 +77,14 @@ blue streaks, laid over everything at a larger scale so the repeats don't show.
 - Lower the contrast of the colour texture and let the bumps do the work. Strong colour contrast is what looks fake.
 - New shaders compile the first time they are seen, and that froze the first frame for 7 s. `G.warmSurfaces` now waits for the files and
   compiles everything behind the loading screen. Materials that differ only in numbers must share one shader (pass `values`).
+  The car's reflection sees other lights than the camera, so it needs its own versions: those are compiled there too.
 - One impossible value in a bump calculation spreads through the glow effect into a big black patch. `js/pbr.js` guards against it.
 - Effects that need depth should share one pass and read the depth the scene already left (`js/air.js`). Read it at exact pixel centres,
   or flat surfaces get stripes.
 - Compare road markings with the old picture: the yellow line between two directions of traffic was missed at first.
 - A land shader with many materials should only read the ones each spot shows (`textureGrad` inside `if`): 4.4 ms became 2.4 ms.
+- Let the rock's own bumps decide where snow (or dust, or moss) lies. It settles on ledges by itself, with no painted mask.
+- Check what else is using the graphics card (`nvidia-smi`) before trusting a frame rate, and run old and new in turns.
 - Plant in patches so what is out of sight is skipped, but not too small: 780 extra objects cost 3 ms of processor time. About 480 m for trees and 260 m
   for plants works. Time Medium as well, because it can be slower than High.
 - Things with a fixed colour that ignore the light (cloud pictures) must follow the time of day. Look at night too.

@@ -14,9 +14,15 @@
       cliff: 0x897b68, grass: 0x394418, earth: 0x624b38, shore: 0x56524d, canopy: 0x40542a, asphalt: 0x444341, concrete: 0x86847d, wear: 0x008080, water: 0x1d4650,
       lava1: 0x857963, lava2: 0x857963, lava3: 0x857963, tuft: 0x5c7030, bush: 0x30481e, agave: 0x627c70, maize: 0x708434, bougain: 0x8e1854, leaves: 0x3e5622, needles: 0x2e4624, cloud: 0xf0f0f0,
     },
+    alps: { // see js/alps.js
+      cliff: 0x848487, snow: 0xe6ebf1, scree: 0x77767a, forest: 0x33443a, slush: 0xd6d9dd, asphalt: 0x444341, concrete: 0x949494, stone: 0x958f85, wood: 0x6a452d, wear: 0x008080,
+      lava1: 0x848487, lava2: 0x848487, lava3: 0x848487, tuft: 0x9a8258, twigs: 0x5c4840, bough: 0x3c5440,
+    },
   };
   // see-through plants (one picture with an alpha), and the loose dirt that lies on roads and walls: [material, how much of it]
-  const CARDS = 'tuft,sage,bush,agave,maize,bougain,leaves,needles,cloud'.split(','), DIRT = { canyon: ['sand', 1], atitlan: ['earth', 0.42] };
+  const CARDS = 'tuft,sage,bush,agave,maize,bougain,leaves,needles,cloud,twigs,bough'.split(','), DIRT = { canyon: ['sand', 1], atitlan: ['earth', 0.42], alps: ['slush', 0.6] };
+  // where it snows: snow on whatever faces the sky, except in tunnels (their surfaces are darkened by vertex colour)
+  const SNOWY = { alps: true };
   const V = 1; // raise when the files change
   const waiting = [];
   G.texturesReady = () => Promise.all(waiting);
@@ -28,8 +34,10 @@
     await cap(G.texturesReady(), 15000);
     for (const S of Object.values(made)) for (const t of S.textures()) r.initTexture(t);
     const was = r.getRenderTarget(); if (game.composer) r.setRenderTarget(game.composer.readBuffer); // the same output settings as in the race
-    const p = r.compileAsync(game.scene, game.camera); r.setRenderTarget(was);
-    await cap(p.catch(() => {}), 20000);
+    const p = [r.compileAsync(game.scene, game.camera)], car = game.playerModel && game.playerModel.group;
+    // the car's paint reflects the scene without the car and its headlights: other lights, so another version of every shader
+    if (game.reflCam && car) { r.setRenderTarget(game.reflRT); car.visible = false; p.push(r.compileAsync(game.scene, game.reflCam.children[0])); car.visible = true; }
+    r.setRenderTarget(was); await cap(Promise.all(p).catch(() => {}), 20000);
   };
 
   // the current track's textures, or null when it has none. c(name) colour, n(name) normal + roughness, prop(name) geometry
@@ -58,7 +66,7 @@
       detail: Q.level >= 3, far: Q.level >= 4, // bump and shine; a second, larger layer that hides the repeats
       c: (name) => tex(name + (CARDS.includes(name) ? '' : '_c') + '.webp', hex(name), true),
       n: (name) => tex(name + '_n.webp', '#8080e6', false),
-      dirt: DIRT[theme][0], dirty: DIRT[theme][1],
+      dirt: DIRT[theme][0], dirty: DIRT[theme][1], snowy: !!SNOWY[theme],
       wear: () => tex('wear.webp', hex('wear'), false),
       prop: (name) => { const p = new ADDONS.GLTFLoader().loadAsync(dir + name + '.glb?v=' + V).then((g) => { let geo; g.scene.traverse((o) => { if (o.isMesh) geo = o.geometry; }); const uv = geo.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setY(i, 1 - uv.getY(i)); return geo; }); waiting.push(p.catch(() => {})); return p; },
     };
@@ -163,7 +171,10 @@
       float edge = abs(uv.x / ${(wide / 2).toFixed(3)} - 1.0);
       float drift = smoothstep(0.86, 1.12, edge + (w2.g - 0.5) * 0.5 + (w.g - 0.5) * 0.3) * pDirty;
       float dust = clamp(drift * 0.95 + 0.1 * w2.b * (1.0 - m.g), 0.0, 1.0);
-      col = mix(col, texture2D(tS, uv / 4.0).rgb * vec3(0.95, 0.88, 0.82), dust);
+      ${S.snowy ? `float open = smoothstep(0.6, 0.97, vColor.r), thin = smoothstep(0.42, 0.7, w2.g * 0.6 + w.b * 0.4) * (1.0 - 0.85 * m.g) * (0.4 + 0.6 * smoothstep(0.3, 0.7, lum * 0.5 + w.g * 0.4));
+      drift = smoothstep(0.85, 1.03, edge + (w2.g - 0.5) * 0.36 + (w.g - 0.5) * 0.22); dust = clamp(max(drift, thin * 0.34) * open, 0.0, 1.0); drift *= open;
+      col = mix(col, texture2D(tS, uv / 4.0).rgb * mix(0.62, 0.96, drift), dust);`
+      : 'col = mix(col, texture2D(tS, uv / 4.0).rgb * vec3(0.95, 0.88, 0.82), dust);'}
       #ifdef P_DETAIL
         vec3 n = pUnpack(texture2D(tAN, uv / 2.6)), sn = pUnpack(texture2D(tSN, uv / 4.0));
         pN = vec3(mix(n.xy * (1.0 - 0.5 * paint), sn.xy * 0.5, drift), 0.0); pRough = mix(mix(n.z, 0.62, paint), 1.0, dust);
@@ -173,38 +184,45 @@
   // cast concrete with dust on it. su, sv: how many metres the strip's uv 0..1 covers. world: take it from the position instead
   G.pbrConcrete = (S, { su = 1, sv = 1, world = false, tint = 0xffffff, dust = 0.35, shade = true } = {}) => inject(new T.MeshStandardMaterial({ color: tint, roughness: 1, metalness: 0, side: T.DoubleSide, vertexColors: shade && !world }), S, {
     su, sv, world, values: { pDust: dust * S.dirty },
-    uniforms: { tC: S.c('concrete'), tCN: S.n('concrete'), tS: S.c(S.dirt), tW: S.wear() },
+    uniforms: Object.assign({ tC: S.c('concrete'), tCN: S.n('concrete'), tS: S.c(S.dirt), tW: S.wear() }, S.snowy ? { tNC: S.c('snow') } : {}),
     surface: `
       ${world ? `vec3 b3 = pow(abs(wn), vec3(6.0)); b3 /= b3.x + b3.y + b3.z;
       vec4 cx = vec4(wp.zy, 0.0, 0.0) / 4.0, cy = vec4(wp.xz, 0.0, 0.0) / 4.0, cz = vec4(wp.xy, 0.0, 0.0) / 4.0;
       vec3 k = texture2D(tC, cx.xy).rgb * b3.x + texture2D(tC, cy.xy).rgb * b3.y + texture2D(tC, cz.xy).rgb * b3.z; vec2 wu = wp.xz + wp.y;`
       : `vec3 k = texture2D(tC, uv.yx / 4.0).rgb; vec2 wu = uv;`}
-      vec3 w = texture2D(tW, wu / 19.0).rgb;
+      vec3 w = texture2D(tW, wu / 19.0).rgb;${S.snowy ? ' col *= vec3(0.86, 0.98, 1.12);' : ''}
       col *= k * (0.8 + 0.4 * w.g); col *= 1.0 - 0.28 * smoothstep(0.45, 0.8, w.r);
       col = mix(col, texture2D(tS, wu / 4.0).rgb, pDust * smoothstep(0.35, 0.8, w.b * 0.5 + w.g * 0.5));
       #ifdef P_DETAIL
         ${world ? `vec3 a1 = pUnpack(texture2D(tCN, cx.xy)), a2 = pUnpack(texture2D(tCN, cy.xy)), a3 = pUnpack(texture2D(tCN, cz.xy));
         pN = vec3(0.0, a1.y, a1.x) * b3.x + vec3(a2.x, 0.0, a2.y) * b3.y + vec3(a3.x, a3.y, 0.0) * b3.z; pRough = a1.z * b3.x + a2.z * b3.y + a3.z * b3.z;`
         : `vec3 n = pUnpack(texture2D(tCN, uv.yx / 4.0)); pN = vec3(n.yx, 0.0); pRough = n.z;`}
-      #endif`,
+      #endif
+      ${S.snowy ? `float lie = smoothstep(0.55, 0.8, ${world ? 'wn.y' : 'abs(wn.y)'} + (w.g - 0.5) * 0.5) * (0.72 + 0.28 * smoothstep(0.3, 0.6, w.b));
+      #ifdef USE_COLOR
+        lie *= smoothstep(0.6, 0.97, vColor.r);
+      #endif
+      col = mix(col, texture2D(tNC, ${world ? 'wp.xz' : 'uv'} / 3.0).rgb * (0.82 + 0.18 * w.g), lie); pN *= 1.0 - 0.7 * lie;` : ''}`,
   });
 
   // a rock or cactus with its own TextureCraft textures
   G.pbrProp = (S, name) => inject(new T.MeshStandardMaterial({ roughness: 1, metalness: 0 }), S, {
-    uniforms: { tP: S.c(name), tPN: S.n(name) },
+    uniforms: Object.assign({ tP: S.c(name), tPN: S.n(name) }, S.snowy ? { tNC: S.c('snow') } : {}),
     surface: `col *= texture2D(tP, uv).rgb;
       #ifdef P_DETAIL
         vec3 n = pUnpack(texture2D(tPN, uv)); pN = vec3(n.xy * 1.2, 0.0); pRough = n.z;
-      #endif`,
+      #endif
+      ${S.snowy ? 'float lie = smoothstep(0.42, 0.62, wn.y + (pNoise(wp.xz * 1.7 + wp.y) - 0.5) * 0.35); col = mix(col, texture2D(tNC, wp.xz / 4.0).rgb, lie); pN *= 1.0 - 0.75 * lie;' : ''}`,
   });
 
   // a silty river: ripples running down it, darker where it is deep, the sky in it at a low angle
-  G.pbrRiver = (S, wave, time) => {
+  G.pbrRiver = (S, wave, time, icy) => { // icy: green meltwater between plates of ice
     const m = inject(new T.MeshStandardMaterial({ color: 0xffffff, roughness: 1, metalness: 0, side: T.DoubleSide }), S, { world: true, uniforms: { tV: wave, tW: S.wear() }, surface: `
       vec2 q = wp.xz; vec3 w = texture2D(tW, q / 61.0 + pTime * 0.004).rgb, v = texture2D(tW, q / 23.0 - pTime * 0.011).rgb;
       col = mix(vec3(0.05, 0.085, 0.06), vec3(0.11, 0.115, 0.07), smoothstep(0.3, 0.7, w.g)) * (0.9 + 0.2 * v.r);
       vec3 a = texture2D(tV, q / 13.0 + vec2(pTime * 0.03, pTime * 0.05)).rgb, b = texture2D(tV, q.yx / 5.3 + vec2(-pTime * 0.06, pTime * 0.04)).rgb;
-      pN = vec3(a.r - 0.5, 0.0, b.r - 0.5) * 0.5 + vec3(b.g - 0.5, 0.0, a.g - 0.5) * 0.4; pN *= 0.45; pRough = 0.07;` });
+      pN = vec3(a.r - 0.5, 0.0, b.r - 0.5) * 0.5 + vec3(b.g - 0.5, 0.0, a.g - 0.5) * 0.4; pN *= 0.45; pRough = 0.07;${icy ? ` vec3 ic = texture2D(tW, q / 83.0).rgb; float ice = smoothstep(0.47, 0.51, ic.g * 0.7 + texture2D(tW, q / 19.0).g * 0.3);
+      col = mix(col * vec3(0.75, 1.5, 1.9), vec3(0.62, 0.7, 0.76) * (0.8 + 0.3 * ic.b), ice); pN *= 1.0 - 0.8 * ice; pRough = mix(0.07, 0.55, ice);` : ''}` });
     const f = m.onBeforeCompile; m.onBeforeCompile = (sh) => { f(sh); sh.uniforms.pTime = time; sh.fragmentShader = 'uniform float pTime;\n' + sh.fragmentShader; }; return m;
   };
 
