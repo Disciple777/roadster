@@ -50,7 +50,8 @@
     const { scene, track, Q } = game;
     const tod = G.todOf(game.settings);
     const R = G.rng(1234);
-    const city = { tod, update: null };
+    const city = { tod, update: null }, street = G.TRACK.theme === 'city' ? G.surfaces('city', Q) : null, lit = street ? G.cityLit : (m) => m; // street: the realistic city (js/street.js)
+    if (street) G.streetTod(tod);
 
     // ---------- sky ----------
     const skyMat = new T.ShaderMaterial({
@@ -58,7 +59,7 @@
       uniforms: {
         uZen: { value: new T.Color(tod.zenith) }, uHor: { value: new T.Color(tod.horizon) },
         uGlow: { value: new T.Color(tod.glow) }, uSun: { value: new T.Vector3(...tod.sunDir).normalize() },
-        uReal: { value: G.surfaces(G.TRACK.theme, Q) ? (G.TRACK.theme === 'fjord' ? 2 : 1) : 0 }, uStars: { value: tod.stars }, uTime: { value: 0 }, uNight: { value: tod.stars },
+        uReal: { value: G.surfaces(G.TRACK.theme, Q) ? (street ? 3 : G.TRACK.theme === 'fjord' ? 2 : 1) : 0 }, uStars: { value: tod.stars }, uTime: { value: 0 }, uNight: { value: tod.stars },
       },
       vertexShader: `varying vec3 vDir; void main(){ vDir = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); gl_Position.z = gl_Position.w; }`,
       fragmentShader: `
@@ -75,6 +76,7 @@
           if (uNight > 0.5) {
             col += vec3(0.6,0.7,1.0) * pow(sd, 400.0) * 0.6;
             col += vec3(1.0) * smoothstep(0.9994, 0.9997, sd) * 2.5;
+            if (uReal > 2.5) { col += uGlow * (0.42 * exp(-max(y, 0.0) * 5.0) + 0.05); if (y > 0.0) { vec2 q = d.xz / (y + 0.2) * 1.2 + uTime * 0.003; float t = smoothstep(0.34, 0.8, cf(q + cf(q * 1.4) * 1.2)) * smoothstep(0.0, 0.18, y); col = mix(col, vec3(0.085, 0.062, 0.06) * (0.55 + 0.9 * exp(-y * 2.5)), t * 0.85); } } // low cloud lit from below by the city
           } else if (uReal > 0.5) { // a real sky: white glare round the sun, thin high cloud
             col = mix(col, col * vec3(0.86, 0.95, 1.06), smoothstep(0.1, 0.6, y));
             if (y > 0.0) {
@@ -153,7 +155,7 @@
       for (let i = 0; i < 6000; i++) { const g = 20 + R() * 30 | 0; ctx.fillStyle = `rgba(${g},${g},${g + 4},0.5)`; ctx.fillRect(R() * W, R() * H, 2, 2); }
     }, { repeat: true });
     groundTex.repeat.set(400, 400);
-    const ground = new T.Mesh(new T.PlaneGeometry(5000, 5000), new T.MeshStandardMaterial({ map: groundTex, roughness: 0.95 }));
+    const ground = new T.Mesh(new T.PlaneGeometry(5000, 5000), lit(new T.MeshStandardMaterial({ map: groundTex, roughness: 0.95 })));
     ground.rotation.x = -Math.PI / 2; ground.position.y = -0.02; ground.receiveShadow = true;
     if (!wild) scene.add(ground); // wild circuits stand on their own terrain (with holes in it)
 
@@ -231,7 +233,7 @@
       b.col = new T.Color(pal[(R() * pal.length) | 0]).multiplyScalar(0.88 + R() * 0.24);
       b.topK = 1;
       if (!(b.h > (b.row ? 55 : 40) && R() < 0.65)) { parts.push({ b, k: 1, h: b.h, style: b.style }); continue; }
-      const hp = b.row ? 24 + R() * 6 : 10 + R() * 10;
+      const hp = (b.podiumH = b.row ? 24 + R() * 6 : 10 + R() * 10);
       // glass towers often sit on a stone podium
       parts.push({ b, k: 1, h: hp, style: b.style === 0 && R() < 0.5 ? 2 : b.style, podium: true });
       if (b.h > 95) {
@@ -243,7 +245,7 @@
     const bGeo = new T.BoxGeometry(1, 1, 1); bGeo.translate(0, 0.5, 0);
     const fGeo = bGeo.clone(); // facade boxes carry a per-instance style attribute
     const aStyle = new Float32Array(parts.length * 4);
-    const bMesh = new T.InstancedMesh(fGeo, (city.bMat = makeBuildingMaterial(tod, Q.level >= 3)), parts.length);
+    const bMesh = new T.InstancedMesh(fGeo, (city.bMat = street ? G.cityFacade(tod, street) : makeBuildingMaterial(tod, Q.level >= 3)), parts.length); bMesh.userData.strip = true;
     parts.forEach((pt, i) => {
       const b = pt.b, own = pt.style === b.style, D = STYLE_DIMS[pt.style];
       qq.setFromAxisAngle(up, b.yaw); ps.set(b.x, 0, b.z); sc.set(b.w * pt.k, pt.h, b.d * pt.k);
@@ -259,7 +261,7 @@
 
     // cornices / parapet caps on masonry tops and podiums
     const corn = parts.filter((pt) => pt.style === 1 || pt.style === 2 || pt.podium);
-    const cMesh = new T.InstancedMesh(bGeo, new T.MeshStandardMaterial({ color: 0xffffff, roughness: 0.85 }), corn.length);
+    const cMesh = new T.InstancedMesh(street ? G.corniceGeo() : bGeo, street ? lit(G.pbrConcrete(street, { world: true, tint: 0xffffff })) : new T.MeshStandardMaterial({ color: 0xffffff, roughness: 0.85 }), corn.length); cMesh.userData.strip = true;
     corn.forEach((pt, i) => {
       const b = pt.b, o = pt.style === 1 ? 0.8 : 0.5;
       qq.setFromAxisAngle(up, b.yaw); ps.set(b.x, pt.h - 0.65, b.z); sc.set(b.w * pt.k + o, 0.65, b.d * pt.k + o);
@@ -324,7 +326,7 @@
       }
     }
     const awnGeo = new T.BoxGeometry(1, 0.06, 1.5); awnGeo.translate(0, 0, 0.75); awnGeo.rotateX(0.32);
-    const aMesh = new T.InstancedMesh(awnGeo, new T.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9 }), awn.length);
+    const aMesh = new T.InstancedMesh(awnGeo, lit(new T.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9 })), awn.length); aMesh.userData.strip = true;
     awn.forEach((a, i) => { qq.setFromAxisAngle(up, a[2]); m4.compose(ps.set(a[0], 3.45, a[1]), qq, sc.set(a[3], 1, 1)); aMesh.setMatrixAt(i, m4); aMesh.setColorAt(i, col.set(a[4])); });
     aMesh.frustumCulled = false; aMesh.castShadow = Q.shadows;
     scene.add(aMesh);
@@ -356,7 +358,7 @@
       const c = G.pick(neonCols); sMesh.setColorAt(i, col.setRGB(c[0], c[1], c[2]));
     });
     sMesh.frustumCulled = false;
-    scene.add(sMesh);
+    if (street) { G.streetNeon(game, blds); G.streetProps(game, street, blds); } else scene.add(sMesh);
     } // !wild
 
     // ---------- street lights ----------
@@ -365,7 +367,7 @@
     const poleGeo = new T.CylinderGeometry(0.12, 0.18, 9, 6); poleGeo.translate(0, 4.5, 0);
     const armGeo = new T.BoxGeometry(0.15, 0.15, 3.2);
     const headGeo = new T.BoxGeometry(0.5, 0.14, 1.1);
-    const poleMat = new T.MeshStandardMaterial({ color: 0x2b2e33, roughness: 0.5, metalness: 0.7 });
+    const poleMat = lit(new T.MeshStandardMaterial({ color: 0x2b2e33, roughness: 0.5, metalness: street ? 0.3 : 0.7 }));
     const pole = new T.InstancedMesh(poleGeo, poleMat, lamps.length);
     const arm = new T.InstancedMesh(armGeo, poleMat, lamps.length);
     const headMat = new T.MeshBasicMaterial({ color: new T.Color(2.0, 1.85, 1.6), toneMapped: false });
@@ -386,6 +388,7 @@
       cones = new T.InstancedMesh(coneGeo, coneMat, lamps.length); city.coneMat = coneMat;
       cones.frustumCulled = false;
     }
+    const heads = [];
     lamps.forEach((l, i) => {
       const p = track.sample(l.s, {});
       const yaw = Math.atan2(-p.tx, -p.tz);
@@ -397,11 +400,12 @@
       const qa = new T.Quaternion().setFromAxisAngle(up, yaw + Math.PI / 2);
       m4.compose(ps.set(ax, y + 9, az), qa, sc.set(1, 1, 1)); arm.setMatrixAt(i, m4);
       const hx = p.x + p.rx * (lat - l.sg * 3.0), hz = p.z + p.rz * (lat - l.sg * 3.0);
-      m4.compose(ps.set(hx, y + 8.9, hz), qa, sc.set(1, 1, 1)); head.setMatrixAt(i, m4);
+      m4.compose(ps.set(hx, y + 8.9, hz), qa, sc.set(1, 1, 1)); head.setMatrixAt(i, m4); heads.push([hx, hz]);
       if (cones) { m4.compose(ps.set(hx, y + 8.8, hz), qq, sc.set(1, 1, 1)); cones.setMatrixAt(i, m4); }
       m4.compose(ps.set(hx, y + 0.025, hz), qq, sc.set(17, 1, 17)); pools.setMatrixAt(i, m4);
     });
-    for (const m of [pole, arm, head, pools]) { m.frustumCulled = false; scene.add(m); }
+    if (street) { G.streetLamps(track, heads); headMat.color.setRGB(5, 3.9, 2.6); head.userData.strip = pole.userData.strip = true; city.bake = () => G.streetBake(game); }
+    for (const m of street ? [pole, arm, head] : [pole, arm, head, pools]) { m.frustumCulled = false; scene.add(m); } // the realistic street works out its own pools of light
     pole.castShadow = Q.shadows;
     if (cones) scene.add(cones);
 
@@ -450,18 +454,20 @@
         g.setIndex(idx);
         return g;
       };
-      const crowns = [crownGeo(31, 2.4, 2.0, 5.5, 60), crownGeo(47, 1.75, 2.7, 6.0, 52)]; // broad plane tree, oval linden
+      const real = street && [G.cardTree('oak', 5, Q.level >= 4 ? 84 : 48), G.cardTree('oak', 12, Q.level >= 4 ? 72 : 40)]; if (real) for (const t of real) for (const g of [t.fol, t.trunk]) g.scale(0.66, 0.86, 0.66);
+      const crowns = real ? real.map((t) => t.fol) : [crownGeo(31, 2.4, 2.0, 5.5, 60), crownGeo(47, 1.75, 2.7, 6.0, 52)]; // broad plane tree, oval linden
       const tParts = [new T.CylinderGeometry(0.11, 0.2, 4.6, 7).translate(0, 2.3, 0)];
       for (let k = 0; k < 4; k++) {
         const br = new T.CylinderGeometry(0.035, 0.08, 2.1, 5).translate(0, 1.05, 0);
         br.rotateZ(0.5 + (k % 2) * 0.25); br.rotateY(k * 1.75 + 0.4); br.translate(0, 3.0 + k * 0.35, 0);
         tParts.push(br);
       }
-      const trunkGeo = ADDONS.mergeGeometries(tParts);
+      const trunkGeo = real ? real[0].trunk : ADDONS.mergeGeometries(tParts);
       const grateGeo = new T.BoxGeometry(1.5, 0.03, 1.5).translate(0, 0.175, 0);
       treeTime = { value: 0 };
-      const leafMat = new T.MeshStandardMaterial({ map: leafTex, alphaTest: 0.42, side: T.DoubleSide, vertexColors: true, roughness: 0.82 });
+      const leafMat = real ? G.pbrLeaves(street, 'leaves') : new T.MeshStandardMaterial({ map: leafTex, alphaTest: 0.42, side: T.DoubleSide, vertexColors: true, roughness: 0.82 }), leafWas = leafMat.onBeforeCompile;
       leafMat.onBeforeCompile = (sh) => {
+        if (real) leafWas(sh);
         // gentle wind sway, more at the top of the crown, out of phase per tree
         sh.uniforms.uTime = treeTime;
         sh.vertexShader = 'uniform float uTime;\n' + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
@@ -472,7 +478,8 @@
             transformed.z += sin(uTime * 1.7 + ph * 1.3) * sw * 0.6;
           #endif`);
       };
-      const trunkMat = new T.MeshStandardMaterial({ color: 0x4a3d33, roughness: 0.95 });
+      if (real) { leafMat.customProgramCacheKey = () => 'streetLeaves'; leafMat.color.setRGB(0.85, 0.74, 0.7); lit(leafMat); }
+      const trunkMat = lit(new T.MeshStandardMaterial({ color: 0x4a3d33, roughness: 0.95 }));
       const counts = [0, 0], kind = trees.map((t, i) => (G.rng(i * 7 + 3)() < 0.5 ? 0 : 1));
       kind.forEach((k) => counts[k]++);
       const leaves = crowns.map((g, k) => new T.InstancedMesh(g, leafMat, counts[k]));
@@ -499,7 +506,7 @@
         m4.compose(ps.set(x, 0, z), qq, sc.set(1, 1, 1)); grate.setMatrixAt(i, m4);
         info.push({ i, j, L, x, z, yaw, k, sy, alive: true, fall: 0, gone: 0, ax: 1, az: 0 });
       });
-      for (const m of [trunk, grate, ...leaves]) { m.frustumCulled = false; scene.add(m); }
+      for (const m of [trunk, grate, ...leaves]) { m.frustumCulled = false; if (street) m.userData.strip = true; scene.add(m); }
       for (const m of [trunk, ...leaves]) m.castShadow = Q.shadows;
       for (const m of [trunk, ...leaves]) m.instanceMatrix.setUsage(T.DynamicDrawUsage);
 
@@ -634,6 +641,7 @@
       makeEnv(t, G.rng(1234));
       if (city.bMat) city.bMat.userData.setTod(t);
       if (city.wild) city.wild.setTod(t, name);
+      if (street) { G.streetTod(t); city.bake(); }
       city.poolMat.color.setRGB(1.0, 0.86, 0.68).multiplyScalar(t.lampPool);
       if (city.coneMat) city.coneMat.uniforms.uI.value = t.stars ? 0.06 : 0.02;
       city.mtnTint(t, city.mtnMat.color);

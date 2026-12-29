@@ -8,7 +8,7 @@
   // circuits: lane centres (lat, + = right of the racing line), road/sidewalk/wall half-widths, spline
   G.TRACKS = {
     city: {
-      name: 'DOWNTOWN', tod: 'night', tag: 'night streets', fwd: [1.8, 5.4, 9.0], onc: [-1.8, -5.4, -9.0], road: 12, walk: 16, wall: 15.6, grid: [3.0, 6.8],
+      name: 'DOWNTOWN', theme: 'city', tod: 'night', tag: 'night streets', fwd: [1.8, 5.4, 9.0], onc: [-1.8, -5.4, -9.0], road: 12, walk: 16, wall: 15.6, grid: [3.0, 6.8],
       ctrl: [
         [-300, -315], [0, -330], [300, -320], [520, -290], [700, -150], [720, 150], [560, 300],
         [300, 250], [100, 380], [-200, 420], [-550, 350], [-700, 100], [-720, -150], [-600, -290],
@@ -683,7 +683,7 @@
         roadMat.envMapIntensity = 1.4;
       }
       const surf = G.surfaces(G.TRACK.theme, Q); // realistic textures, on the tracks that have them
-      const road = new T.Mesh(this.ribbon(-G.ROAD_HALF, 0.0, G.ROAD_HALF, 0.0, roadTile), surf ? G.pbrRoad(surf, roadMask(), 2 * G.ROAD_HALF, roadTile) : roadMat);
+      const road = new T.Mesh(this.ribbon(-G.ROAD_HALF, 0.0, G.ROAD_HALF, 0.0, roadTile), surf ? (G.TRACK.theme === 'city' ? G.pbrStreet : G.pbrRoad)(surf, roadMask(), 2 * G.ROAD_HALF, roadTile) : roadMat);
       road.receiveShadow = true;
       group.add(road);
 
@@ -700,8 +700,8 @@
       const curbMat = surf ? G.pbrConcrete(surf, { su: 0.16, sv: 8 }) : new T.MeshStandardMaterial({ color: 0x8a8a8e, roughness: 0.8, side: T.DoubleSide, vertexColors: true });
       for (const sg of [1, -1]) {
         const RH = G.ROAD_HALF, WO = G.WALK_OUT;
-        const top = this.ribbon(sg > 0 ? RH : -WO, 0.16, sg > 0 ? WO : -RH, 0.16, 8);
-        const m = new T.Mesh(top, walkMat); m.receiveShadow = true; group.add(m);
+        const PO = surf && G.TRACK.theme === 'city' ? WO + 1.6 : WO, top = this.ribbon(sg > 0 ? RH : -PO, 0.16, sg > 0 ? PO : -RH, 0.16, 8);
+        const m = new T.Mesh(top, surf && G.TRACK.theme === 'city' ? G.pbrPavement(surf, sg, 8) : walkMat); m.receiveShadow = true; group.add(m);
         group.add(new T.Mesh(this.ribbon(sg * RH, 0.0, sg * RH, 0.16, 8), curbMat));
         // red LED edge strip (the reference ramp's red edge lights)
         const led = new T.Mesh(this.ribbon(sg * (RH - 0.02), 0.03, sg * (RH - 0.02), 0.11, 8),

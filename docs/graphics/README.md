@@ -1,6 +1,6 @@
 # Realistic graphics: how a track gets them
 
-Done: the Canyon ([canyon.md](canyon.md)), Lake Atitlán ([atitlan.md](atitlan.md)), Alpine ([alps.md](alps.md)) and Devil's Fjord ([fjord.md](fjord.md)), each with what was made, numbers and before/after pictures. This page is the process,
+Done: the Canyon ([canyon.md](canyon.md)), Lake Atitlán ([atitlan.md](atitlan.md)), Alpine ([alps.md](alps.md)), Devil's Fjord ([fjord.md](fjord.md)) and Downtown ([city.md](city.md)), each with what was made, numbers and before/after pictures. This page is the process,
 to repeat for the next tracks. The textures are made in ArtCraft: **MaterialCraft** for surfaces that tile (rock, sand, road,
 concrete, plants) and **TextureCraft** for single objects (boulders, rock towers, cactus). Both are driven through MCP by scripts,
 so everything can be remade or changed by editing a script and running it again. Nothing about driving, collisions or lap times changes.
@@ -26,6 +26,7 @@ so everything can be remade or changed by editing a script and running it again.
    rocks and plants. Ready to reuse from `js/lake.js`: trees (`G.cardTree`, `G.pbrLeaves`), painted walls (`G.pbrWall`), the mirror lake.
    From `js/alps.js`: spruces (`G.spruceTree`, `G.pbrBough`), timber and masonry (`G.pbrBuilt`). Snow on roads, concrete and rocks: add the track to `SNOWY`.
    From `js/fjord.js`: waterfalls (`G.pbrFalls`), boards and roofs that follow each wall (`G.pbrFace`), boats. Puddles and moss: `RAINY`.
+   From `js/street.js`: light from street lamps on any material (`G.cityLit`), a wet street that mirrors its houses (`G.streetBake`, `G.pbrStreet`), house fronts with rooms and shops (`G.cityFacade`), neon words.
    Look first at what other tracks already have: `BORROW` takes their files, which saves work, storage and download.
    Contact shadows and haze: add the track to `AIR` in `js/air.js` (height of the ground, how thick, dust colour). Look at it at sunset too.
 6. **Check.** After pictures with the same command. Then `--time` before and after, one run at a time; `--quality low` and `medium`
@@ -44,7 +45,7 @@ so everything can be remade or changed by editing a script and running it again.
 | Editable MaterialCraft files | `tools/materials/sources/<track>/*.sbs` |
 | Editable TextureCraft files (about 70 MB each, not in git) | `Documents/ArtCraft/Agents/TextureCraft/<track>/*.tcraft` |
 | What the game loads | `textures/<track>/` |
-| Shaders | `js/pbr.js`, `js/lake.js`, `js/alps.js`, `js/fjord.js` |
+| Shaders | `js/pbr.js`, `js/lake.js`, `js/alps.js`, `js/fjord.js`, `js/street.js` |
 
 `_c.webp` is colour. `_n.webp` is packed: red and green are the bumps, blue is the roughness. `wear.webp`: red cracks, green blotches,
 blue streaks, laid over everything at a larger scale so the repeats don't show.
@@ -86,6 +87,9 @@ blue streaks, laid over everything at a larger scale so the repeats don't show.
 - Compare road markings with the old picture: the yellow line between two directions of traffic was missed at first.
 - A land shader with many materials should only read the ones each spot shows (`textureGrad` inside `if`): 4.4 ms became 2.4 ms.
 - A tiled rock on a wall a kilometre long shows its grid. Bending the texture coordinates with slow noise (`bend` in `js/fjord.js`) hides it for almost nothing.
+- At night the light matters more than the textures. Dozens of real lamps are too slow: store the nearest two per spot in a small map and let every material read it.
+- What stands still along a road can be photographed once and mirrored from the picture: that is far cheaper than drawing the street twice.
+- A mirrored house shows its signs backwards. Check the direction of the lettering on both sides of the street.
 - Clouds and spray must be placed in front of the slope: at the height of the ground they end up inside the mountain.
 - Let the rock's own bumps decide where snow (or dust, or moss) lies. It settles on ledges by itself, with no painted mask.
 - Check what else is using the graphics card (`nvidia-smi`) before trusting a frame rate, and run old and new in turns.

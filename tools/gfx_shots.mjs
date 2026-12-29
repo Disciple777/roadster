@@ -21,6 +21,21 @@ const [WID, HEI] = String(arg('size', '1920x1080')).split('x').map(Number);
 // name: [metres along the lap, car's lane offset, camera?] camera = { pos: [along, side, up], look: [along, side, up], fov } in
 // track space (up = over the road there); no camera = the game's own chase camera
 const VIEWS = {
+  city: {
+    '01-start': [60, 1.8],
+    '02-street': [250, 1.8, { pos: [-10, 3.4, 1.7], look: [40, -6, 6], fov: 58 }],
+    '03-pavement': [420, 1.8, { pos: [-6, 12.5, 1.7], look: [24, 14, 3], fov: 58 }],
+    '04-shopfronts': [600, 1.8, { pos: [-4, 3, 1.8], look: [14, 24, 4], fov: 60 }],
+    '05-facades': [800, 1.8, { pos: [-14, 0, 2.2], look: [40, -26, 22], fov: 66 }],
+    '06-corner': [1000, 1.8],
+    '07-rooftops': [1200, 1.8, { pos: [-60, -40, 62], look: [90, 30, 14], fov: 60 }],
+    '08-skyline': [300, 1.8, { pos: [-160, -120, 120], look: [200, 60, 40], fov: 60 }],
+    '09-trees': [1400, 1.8, { pos: [-7, 10.5, 1.6], look: [30, 11, 3.4], fov: 55 }],
+    '10-lamplight': [1650, 1.8],
+    '11-tower-foot': [1850, 1.8, { pos: [-6, -6, 1.6], look: [30, -20, 26], fov: 70 }],
+    '12-far-side': [2100, 1.8],
+    '13-asphalt-close': [700, 1.8, { pos: [-5.5, -1.2, 0.7], look: [10, 0.4, 0.4], fov: 45 }],
+  },
   canyon: {
     '01-start': [60, 1.8],
     '02-desert-road': [250, -1.8, { pos: [-9, 3.4, 1.5], look: [30, -2, 1.2], fov: 55 }],
@@ -87,6 +102,12 @@ const VIEWS = {
 };
 // stretches for the video: [from metre, to metre, lane, camera like above]
 const FLY = {
+  city: [
+    [150, 470, 1.8, { pos: [-9, -2.5, 2.4], look: [22, 2, 2.6], fov: 60 }],
+    [1000, 1320, 1.8, { pos: [-9, 4, 1.8], look: [22, -2, 3.4], fov: 60 }],
+    [1700, 2020, 1.8, { pos: [-10, 0, 3], look: [24, 0, 3], fov: 62 }],
+    [2500, 2820, 1.8, { pos: [-8, -5, 2.4], look: [22, 3, 3.2], fov: 60 }],
+  ],
   canyon: [
     [150, 470, 1.8, { pos: [-9, -2.5, 2.6], look: [22, 0, 1.6], fov: 60 }],
     [1050, 1370, -1.8, { pos: [-8, 5, 1.6], look: [20, -3, 2.4], fov: 60 }],

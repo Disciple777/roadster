@@ -674,7 +674,7 @@
         const b = [], l = [];
         t.build(b, l);
         const bg = mergeGeometries(b), lg = mergeGeometries(l);
-        const bm = new T.InstancedMesh(bg, G.trafficBodyMaterial(), counts[ti]);
+        const bm = new T.InstancedMesh(bg, G.streetU.tLamps.value ? G.cityLit(G.trafficBodyMaterial(), 0.8) : G.trafficBodyMaterial(), counts[ti]);
         const lm = new T.InstancedMesh(lg, new T.MeshBasicMaterial({ vertexColors: true, toneMapped: false }), counts[ti]);
         bm.castShadow = shadows; bm.frustumCulled = false; lm.frustumCulled = false;
         bm.instanceMatrix.setUsage(T.DynamicDrawUsage); lm.instanceMatrix.setUsage(T.DynamicDrawUsage);

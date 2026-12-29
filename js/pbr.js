@@ -24,11 +24,14 @@
       snow: 0xe6ebf1, asphalt: 0x444341, concrete: 0x949494, stone: 0x958f85, wood: 0x6a452d, wear: 0x008080, lava1: 0x848487, lava2: 0x848487, lava3: 0x848487,
     },
   };
+  SETS.city = { // see js/street.js
+    brick: 0xa99f99, ashlar: 0xc3bfb6, paving: 0x82817f, roof: 0x5c5b5b, asphalt: 0x444341, concrete: 0x949494, wear: 0x008080, leaves: 0x3e5622, bush: 0x30481e,
+  };
   // pictures a track takes from another one's folder instead of having its own copy
   const from = (track, names) => Object.fromEntries(names.split(',').map((n) => [n, track]));
-  const BORROW = { fjord: Object.assign(from('atitlan', 'grass,shore,water,cloud,tuft,bush,leaves'), from('alps', 'snow,asphalt,concrete,stone,wood,wear,lava1,lava2,lava3')) };
+  const BORROW = { fjord: Object.assign(from('atitlan', 'grass,shore,water,cloud,tuft,bush,leaves'), from('alps', 'snow,asphalt,concrete,stone,wood,wear,lava1,lava2,lava3')), city: Object.assign(from('atitlan', 'leaves,bush'), from('alps', 'asphalt,concrete,wear')) };
   // see-through plants (one picture with an alpha), and the loose dirt that lies on roads and walls: [material, how much of it]
-  const CARDS = 'tuft,sage,bush,agave,maize,bougain,leaves,needles,cloud,twigs,bough,heather,falls'.split(','), DIRT = { canyon: ['sand', 1], atitlan: ['earth', 0.42], alps: ['slush', 0.6], fjord: ['heath', 0.4] };
+  const CARDS = 'tuft,sage,bush,agave,maize,bougain,leaves,needles,cloud,twigs,bough,heather,falls'.split(','), DIRT = { canyon: ['sand', 1], atitlan: ['earth', 0.42], alps: ['slush', 0.6], fjord: ['heath', 0.4], city: ['asphalt', 0.12] };
   // where it snows: snow on whatever faces the sky, except in tunnels (their surfaces are darkened by vertex colour)
   const SNOWY = { alps: true };
   // where it rains: puddles on the road that mirror the sky, moss on top of the rocks
@@ -48,6 +51,7 @@
     // the car's paint reflects the scene without the car and its headlights: other lights, so another version of every shader
     if (game.reflCam && car) { r.setRenderTarget(game.reflRT); car.visible = false; p.push(r.compileAsync(game.scene, game.reflCam.children[0])); car.visible = true; }
     r.setRenderTarget(was); await cap(Promise.all(p).catch(() => {}), 20000);
+    if (game.city && game.city.bake) game.city.bake(); // what the wet street mirrors
   };
 
   // the current track's textures, or null when it has none. c(name) colour, n(name) normal + roughness, prop(name) geometry
