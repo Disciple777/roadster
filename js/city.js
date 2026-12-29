@@ -48,9 +48,9 @@
 
   G.buildCity = function (game) {
     const { scene, track, Q } = game;
-    const tod = G.todOf(game.settings);
+    const fit = (t) => (G.TRACK.theme === 'skyway' && G.surfaces('skyway', game.Q) ? G.skySun(t) : t), tod = fit(G.todOf(game.settings));
     const R = G.rng(1234);
-    const city = { tod, update: null }, street = G.TRACK.theme === 'city' ? G.surfaces('city', Q) : null, way = G.TRACK.theme === 'highway' ? G.surfaces('highway', Q) : null, real1 = street || way, lit = real1 ? G.cityLit : (m) => m; // street: the realistic city (js/street.js); way: the realistic expressway (js/freeway.js)
+    const city = { tod, update: null }, street = G.TRACK.theme === 'city' ? G.surfaces('city', Q) : null, sky2 = G.TRACK.theme === 'skyway' ? G.surfaces('skyway', Q) : null, way = G.TRACK.theme === 'highway' ? G.surfaces('highway', Q) : sky2, real1 = street || way, lit = real1 ? G.cityLit : (m) => m; // street: the realistic city (js/street.js); way: the realistic expressway (js/freeway.js) or skyway (sky2, js/skyway.js)
     if (real1) G.streetTod(tod);
 
     // ---------- sky ----------
@@ -157,9 +157,9 @@
       for (let i = 0; i < 6000; i++) { const g = 20 + R() * 30 | 0; ctx.fillStyle = `rgba(${g},${g},${g + 4},0.5)`; ctx.fillRect(R() * W, R() * H, 2, 2); }
     }, { repeat: true });
     groundTex.repeat.set(400, 400);
-    const ground = new T.Mesh(new T.PlaneGeometry(5000, 5000), way ? G.freewayGround(way, track.minX - Q.cityRange, track.minZ - Q.cityRange) : lit(new T.MeshStandardMaterial({ map: groundTex, roughness: 0.95 })));
+    const ground = new T.Mesh(new T.PlaneGeometry(5000, 5000), way && !sky2 ? G.freewayGround(way, track.minX - Q.cityRange, track.minZ - Q.cityRange) : lit(new T.MeshStandardMaterial({ map: groundTex, roughness: 0.95 })));
     ground.rotation.x = -Math.PI / 2; ground.position.y = -0.02; ground.receiveShadow = true;
-    if (!wild) scene.add(ground); // wild circuits stand on their own terrain (with holes in it)
+    if (!wild && !sky2) scene.add(ground); // wild circuits stand on their own terrain (with holes in it)
 
     const m4 = new T.Matrix4(), qq = new T.Quaternion(), sc = new T.Vector3(), ps = new T.Vector3(), up = new T.Vector3(0, 1, 0), col = new T.Color();
     let beaconMat = null;
@@ -181,14 +181,14 @@
     for (const sg of [1, -1]) {
       let s = 0;
       while (s < track.length) {
-        const w = 14 + R() * 18, d = (14 + R() * 16) * (way ? 0.75 : 1);
+        const w = 14 + R() * 18, d = (14 + R() * 16) * (way ? 0.75 : 1), raised = sky2 && [-40, 0, 40].some((o) => track.heightAt(G.wrap(s + w / 2 + o, track.length)) > 1.2); // beside the decks: further off and lower, for the view
         let h = 10 + R() * 45;
-        if (R() < 0.12) h = 70 + R() * 90;
+        if (R() < 0.12) h = 70 + R() * 90; else if (raised) h = 7 + h * 0.32;
         const p = track.sample(s + w / 2, {});
-        const lat = sg * (G.WALK_OUT + (way ? 20.5 : 1.5) + d / 2);
+        const lat = sg * (G.WALK_OUT + (sky2 ? (raised ? 18 : 7.8) : way ? 20.5 : 1.5) + d / 2);
         const cx = p.x + p.rx * lat, cz = p.z + p.rz * lat;
         const yaw = Math.atan2(-p.tz, p.tx); // local X along the road, local Z (depth) lateral
-        if (!excluded(cx, cz, 10) && okCorners(cx, cz, w, d, yaw, G.WALK_OUT + 0.8) && !G.inCrossing(track, cx, cz, w / 2 + 2) && !(way && G.freewayAt(track, s + w / 2, sg) === 'yard'))
+        if (!excluded(cx, cz, 10) && okCorners(cx, cz, w, d, yaw, G.WALK_OUT + (sky2 ? 6 : 0.8)) && !(sky2 && G.skyFree(cx, cz, Math.max(w, d) / 2)) && !G.inCrossing(track, cx, cz, w / 2 + 2) && !(way && !sky2 && G.freewayAt(track, s + w / 2, sg) === 'yard'))
           blds.push({ x: cx, z: cz, w, d, h, yaw, row: true, sg, s: s + w / 2 });
         s += w + 1 + R() * 3;
       }
@@ -205,8 +205,9 @@
           if (dist < (way ? 68 : 52) + Math.max(w, d) * 0.6 || dist > margin) continue;
           if (excluded(lx, lz, 15) || G.inCrossing(track, lx, lz, Math.max(w, d) * 0.75 + 2)) continue;
           const cd = Math.hypot(lx - 0, lz - 30);
+          if (sky2 && G.skyFree(lx, lz, Math.max(w, d) * 0.6)) continue;
           let h = 12 + R() * 30 + 110 * Math.exp(-((cd / 420) ** 2)) * R();
-          if (R() < 0.05) h += 60 + R() * 60;
+          if (R() < 0.05) h += 60 + R() * 60; else if (sky2 && dist < 190) { const gi = track.gridNearest(lx, lz, 6); if (gi >= 0 && track.py[gi] > 1.2) h *= 0.5; }
           blds.push({ x: lx, z: lz, w, d, h, yaw: 0 });
         }
       }
@@ -361,7 +362,7 @@
       const c = G.pick(neonCols); sMesh.setColorAt(i, col.setRGB(c[0], c[1], c[2]));
     });
     sMesh.frustumCulled = false;
-    if (street) { G.streetNeon(game, blds); G.streetProps(game, street, blds); } else if (way) { city.way = G.buildFreeway(game, way); for (const m of [rMesh, tMesh, mMesh, cMesh, beacons]) { m.castShadow = false; m.layers.set(2); } aMesh.castShadow = false; } else scene.add(sMesh);
+    if (street) { G.streetNeon(game, blds); G.streetProps(game, street, blds); } else if (way) { city.way = sky2 ? G.buildSkyway(game, way) : G.buildFreeway(game, way); if (sky2) G.streetNeon(game, blds); for (const m of [rMesh, tMesh, mMesh, cMesh, beacons]) { m.castShadow = false; m.layers.set(2); } aMesh.castShadow = false; } else scene.add(sMesh);
     } // !wild
 
     // ---------- street lights ----------
@@ -403,7 +404,7 @@
       const qa = new T.Quaternion().setFromAxisAngle(up, yaw + Math.PI / 2);
       m4.compose(ps.set(ax, y + 9, az), qa, sc.set(1, 1, 1)); arm.setMatrixAt(i, m4);
       const hx = p.x + p.rx * (lat - l.sg * 3.0), hz = p.z + p.rz * (lat - l.sg * 3.0);
-      m4.compose(ps.set(hx, y + 8.9, hz), qa, sc.set(1, 1, 1)); head.setMatrixAt(i, m4); heads.push([hx, hz]);
+      m4.compose(ps.set(hx, y + 8.9, hz), qa, sc.set(1, 1, 1)); head.setMatrixAt(i, m4); heads.push([hx, hz, y]);
       if (cones) { m4.compose(ps.set(hx, y + 8.8, hz), qq, sc.set(1, 1, 1)); cones.setMatrixAt(i, m4); }
       m4.compose(ps.set(hx, y + 0.025, hz), qq, sc.set(17, 1, 17)); pools.setMatrixAt(i, m4);
     });
@@ -607,6 +608,7 @@
         const a = (i / segs) * Math.PI * 2, rr = 2200;
         let hgt = (60 + 90 * Math.abs(Math.sin(a * 3.0 + 1.0)) + 50 * Math.abs(Math.sin(a * 7.3)) + R() * 20) * (G.TRACK.theme === 'alps' || G.TRACK.theme === 'fjord' ? 2.6 : G.TRACK.theme === 'atitlan' ? 2.0 : G.TRACK.theme === 'isle' ? 0 : 1); // isle: open ocean to the horizon
         if (way) hgt = 46 + 40 * Math.abs(Math.sin(a * 2.5 + 1)) + 34 * Math.abs(Math.sin(a * 6.7)) + 12 * Math.abs(Math.sin(a * 23 + 2)) + 5 * Math.sin(a * 61) + 2.5 * Math.sin(a * 143 + 1);
+        if (sky2 && Math.sin(a) > -0.1) hgt = Math.max(-9, (hgt - 40) * 0.42 * G.clamp(1.2 - Math.sin(a) * 1.1 + Math.sin(a * 5) * 0.5, 0, 1) - 4); // low coasts across the bay
         if (mesas) { hgt = 26; for (const [f, o, h] of [[5, 0.4, 118], [9, 1.9, 82], [14, 4.1, 56]]) hgt = Math.max(hgt, h * Math.pow(G.clamp((Math.sin(a * f + o) + 0.35 * Math.sin(a * f * 3.7 + o)) * 3.2 - 0.5, 0, 1), 0.7) + 4 * Math.sin(a * 41 + o) + 3 * Math.sin(a * 97)); }
         if (peaks) { hgt = 110; for (const [f, o, h] of [[9, 0.4, 330], [14, 2.1, 270], [23, 4.4, 190]]) hgt = Math.max(hgt, h * (1 - Math.pow(Math.abs(Math.sin(a * f / 2 + o)), 0.8)) * (0.7 + 0.3 * Math.sin(a * 3 + o))); hgt += 16 * Math.abs(Math.sin(a * 61)) + 9 * Math.abs(Math.sin(a * 137 + 1)); } // sharp far-off summits
         pos.push(Math.cos(a) * rr, -10, Math.sin(a) * rr, Math.cos(a) * rr, hgt, Math.sin(a) * rr);
@@ -627,7 +629,7 @@
       sky.position.copy(camPos);
       skyMat.uniforms.uTime.value = tAcc;
       if (beaconMat) beaconMat.color.setRGB(Math.sin(tAcc * 3) > 0.2 ? 6 : 0.4, 0.15, 0.12);
-      if (treeTime) treeTime.value = tAcc;
+      if (treeTime) treeTime.value = tAcc; if (city.way && city.way.update) city.way.update(dt);
       city.updateTrees(dt, focus);
       // shadow camera follows the focus (player)
       sun.target.position.copy(focus);
@@ -635,7 +637,7 @@
     };
     // switch the time of day live: everything that was baked from the TOD table at build time
     city.setTod = (name) => {
-      const t = TOD[name] || TOD.night;
+      const t = fit(TOD[name] || TOD.night);
       city.tod = t;
       const su = skyMat.uniforms;
       su.uZen.value.set(t.zenith); su.uHor.value.set(t.horizon); su.uGlow.value.set(t.glow);

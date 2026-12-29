@@ -230,7 +230,7 @@
       this.traffic = new G.Traffic(this, S.traffic);
       this.rivals = null;
       this.perf.apply(); this.perf.wire();
-      if (G.surfaces(G.TRACK.theme, Q)) { $('load-text').textContent = { canyon: 'Laying down the desert…', atitlan: 'Filling the lake…', alps: 'Waiting for the snow…', fjord: 'Letting the rain fall…', city: 'Switching on the city lights…', isle: 'Waking the volcano…', highway: 'Opening all eight lanes…' }[G.TRACK.theme] || 'Painting the scenery…'; await G.warmSurfaces(this); }
+      if (G.surfaces(G.TRACK.theme, Q)) { $('load-text').textContent = { canyon: 'Laying down the desert…', atitlan: 'Filling the lake…', alps: 'Waiting for the snow…', fjord: 'Letting the rain fall…', city: 'Switching on the city lights…', isle: 'Waking the volcano…', highway: 'Opening all eight lanes…', skyway: 'Tightening the cables…' }[G.TRACK.theme] || 'Painting the scenery…'; await G.warmSurfaces(this); }
       this.toMenu();
       let auto = null;
       try { auto = sessionStorage.getItem('rt-autostart'); sessionStorage.removeItem('rt-autostart'); } catch (e) { /* ignore */ }

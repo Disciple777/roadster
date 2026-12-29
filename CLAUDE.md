@@ -21,7 +21,7 @@ Full workflow and specs: **[docs/cars.md](docs/cars.md)**. In short:
 
 ## Realistic graphics
 Process for any track: **[docs/graphics/README.md](docs/graphics/README.md)**; what each track got: `docs/graphics/<track>.md`. In short:
-- Done so far: CANYON, LAKE ATITLÁN (its land, lake and trees are in `js/lake.js`), EXPRESSWAY (`js/freeway.js`), ALPINE (snow, spruces, timber: `js/alps.js`), DEVIL'S FJORD (`js/fjord.js`; it borrows textures from the other two, see `BORROW` in `js/pbr.js`)
+- Done, all eight tracks: CANYON, LAKE ATITLÁN (its land, lake and trees are in `js/lake.js`), EXPRESSWAY (`js/freeway.js`), SKYWAY (bridge, harbour, decks: `js/skyway.js`), ALPINE (snow, spruces, timber: `js/alps.js`), DEVIL'S FJORD (`js/fjord.js`; it borrows textures from the other two, see `BORROW` in `js/pbr.js`)
   CITY (street lamps, wet mirror road, shops and neon: `js/street.js`) and VOLCANO ISLAND (lava, jungle, palms, huts: `js/isle.js`). Textures are made in ArtCraft (MaterialCraft, TextureCraft) by the scripts in `tools/materials/`.
 - The game loads them from `textures/<track>/` through `js/pbr.js`; raise `V` there when the files change.
 - Contact shadows and haze (high and ultra): `js/air.js`, one entry per track in `AIR`.

@@ -9,30 +9,33 @@
 
   // ---- the road ---------------------------------------------------------------------------------------------------
   // mask: R white paint, G tyre tracks. The strip is wide metres across; uv in metres after su, sv
-  G.pbrFreeway = (S, mask, wide, len) => {
+  G.pbrFreeway = (S, mask, wide, len, lanes = 8, decks = false) => { const E = wide / 2 - lanes * 1.8, F = E.toFixed(2); // E: from the kerb to the first lane
     const m = G.pbrInject(new T.MeshStandardMaterial({ roughness: 1, metalness: 0, vertexColors: true }), S, {
       su: wide, sv: len, uniforms: { tA: S.c('asphalt'), tAN: S.n('asphalt'), tKN: S.n('concrete'), tW: S.wear(), tM: mask },
       surface: `
         vec3 w = texture2D(tW, uv / 23.0).rgb, w2 = texture2D(tW, uv.yx / 71.0 + 0.2).rgb, a = texture2D(tA, uv / 2.6).rgb, k = texture2D(tM, uv / vec2(${wide.toFixed(3)}, ${len.toFixed(3)})).rgb;
         float lum = a.g / pMean(tA).g, away = length(wp - cameraPosition); a = mix(pMean(tA), a, 0.7);
-        float lane = floor((uv.x - 1.2) / 3.6), lh = pHash(vec2(lane, 4.0)), lx = fract((uv.x - 1.2) / 3.6); // laid lane by lane: each a shade of its own, a tarred joint between them
+        float lane = floor((uv.x - ${F}) / 3.6), lh = pHash(vec2(lane, 4.0)), lx = fract((uv.x - ${F}) / 3.6); // laid lane by lane: each a shade of its own, a tarred joint between them
         col = a * vec3(1.12, 1.1, 1.08) * (0.86 + 0.2 * lh) * (0.72 + 0.5 * w2.g);
         col *= 1.0 - 0.3 * k.g * (0.6 + 0.6 * w.b); // rubber
         float oil = smoothstep(0.3, 0.0, abs(lx - 0.5)) * (0.4 + 0.6 * w.g); col *= 1.0 - 0.16 * oil;
         // long skid marks, some of them drifting across the lane
-        float sk = 0.0; for (int i = 0; i < 2; i++) { vec2 c = vec2(floor(uv.x / 7.2) + float(i) * 9.0, floor(uv.y / 58.0)); float h = pHash(c + 2.0), h2 = pHash(c.yx + 7.0), y = fract(uv.y / 58.0), x = fract(uv.x / 7.2) * 7.2 - 1.2 - 4.2 * h2 - (h - 0.8) * 9.0 * y * y; sk = max(sk, step(0.72, h) * smoothstep(0.1, 0.2, y) * smoothstep(0.95, 0.5, y) * smoothstep(0.16, 0.09, min(abs(x), abs(x - 1.55)))); }
+        float sk = 0.0; for (int i = 0; i < 2; i++) { vec2 c = vec2(floor(uv.x / 7.2) + float(i) * 9.0, floor(uv.y / 58.0)); float h = pHash(c + 2.0), h2 = pHash(c.yx + 7.0), y = fract(uv.y / 58.0), x = fract(uv.x / 7.2) * 7.2 - ${F} - 4.2 * h2 - (h - 0.8) * 9.0 * y * y; sk = max(sk, step(0.72, h) * smoothstep(0.1, 0.2, y) * smoothstep(0.95, 0.5, y) * smoothstep(0.16, 0.09, min(abs(x), abs(x - 1.55)))); }
         col *= 1.0 - 0.5 * sk * (0.6 + 0.4 * w.g);
         float joint = smoothstep(0.05, 0.02, min(lx, 1.0 - lx) * 3.6 + (w.r - 0.4) * 0.05) * smoothstep(90.0, 30.0, away); col *= 1.0 - 0.45 * joint;
         float crack = smoothstep(0.34, 0.62, w.r) * smoothstep(0.42, 0.62, w2.g) * 0.6; col *= 1.0 - 0.6 * crack;
         vec2 pc = vec2(lane, floor(uv.y / 17.0)), pf = vec2(lx, fract(uv.y / 17.0)); float ph = pHash(pc + 13.0), patchy = step(0.92, ph) * step(0.03, pf.x) * step(pf.x, 0.97) * step(0.1, pf.y) * step(pf.y, 0.4 + 0.5 * fract(ph * 37.0)); col *= 1.0 - 0.34 * patchy; // filled again
         float paint = k.r * smoothstep(0.3, 0.58, lum * 0.42 + w.g * 0.6) * (1.0 - 0.6 * crack) * (1.0 - 0.5 * sk); col = mix(col, vec3(0.7, 0.69, 0.66) * (0.8 + 0.2 * lum), paint);
-        float edge = ${(wide / 2).toFixed(3)} - abs(uv.x - ${(wide / 2).toFixed(3)}), rum = smoothstep(0.42, 0.46, edge) * smoothstep(0.86, 0.82, edge) * step(0.45, fract(uv.y / 0.6)); col *= 1.0 - 0.35 * rum * smoothstep(60.0, 25.0, away); // rumble strip outside the edge line
+        float edge = ${(wide / 2).toFixed(3)} - abs(uv.x - ${(wide / 2).toFixed(3)}), rum = smoothstep(${(E - 0.78).toFixed(2)}, ${(E - 0.74).toFixed(2)}, edge) * smoothstep(${(E - 0.34).toFixed(2)}, ${(E - 0.38).toFixed(2)}, edge) * step(0.45, fract(uv.y / 0.6)); col *= 1.0 - 0.35 * rum * smoothstep(60.0, 25.0, away); // rumble strip outside the edge line
         col = mix(col, vec3(0.2, 0.18, 0.15), 0.5 * smoothstep(0.7, 0.0, edge) * w.g);
         #ifdef P_DETAIL
           vec3 n = pUnpack(texture2D(tAN, uv / 2.6)); pN = vec3(n.xy * (1.0 - 0.5 * paint) * (1.0 - 0.45 * k.g), 0.0); pRough = mix(mix(n.z, 0.56, 0.55 * k.g + 0.3 * oil), 0.5, max(paint * 0.6, patchy * 0.4));
         #endif
         // cat's eyes on the lane lines
-        vec2 ce = vec2((lx > 0.5 ? lx - 1.0 : lx) * 3.6, (fract(uv.y / ${len.toFixed(3)} - 0.667) - 0.5) * ${len.toFixed(3)}); float on = step(0.5, lane + (lx > 0.5 ? 1.0 : 0.0)) * step(lane + (lx > 0.5 ? 1.0 : 0.0), 7.5), dot2 = smoothstep(0.085, 0.05, max(abs(ce.x), abs(ce.y))) * on; col = mix(col, vec3(0.6), dot2);
+        vec2 ce = vec2((lx > 0.5 ? lx - 1.0 : lx) * 3.6, (fract(uv.y / ${len.toFixed(3)} - 0.667) - 0.5) * ${len.toFixed(3)}); float on = step(0.5, lane + (lx > 0.5 ? 1.0 : 0.0)) * step(lane + (lx > 0.5 ? 1.0 : 0.0), ${(lanes - 0.5).toFixed(1)}), dot2 = smoothstep(0.085, 0.05, max(abs(ce.x), abs(ce.y))) * on; col = mix(col, vec3(0.6), dot2);
+        ${decks ? `// the decks: a steel joint over every pier, a strip of concrete on either side of it
+        float jy = abs(fract(uv.y / 28.0 + 0.5) - 0.5) * 28.0, up1 = smoothstep(1.2, 1.5, wp.y), band = up1 * smoothstep(0.75, 0.7, jy), lip = up1 * smoothstep(0.17, 0.15, jy), gap = up1 * step(jy + 0.07 * (abs(fract(uv.x / 0.24) - 0.5) * 2.0 - 0.5), 0.05);
+        col = mix(col, vec3(0.17, 0.16, 0.15) * (0.6 + 0.6 * w.g) * (1.0 - 0.35 * k.g), band * 0.7); col = mix(col, vec3(0.2, 0.19, 0.18) * (0.7 + 0.5 * w.b), lip); col *= 1.0 - 0.9 * gap; pRough = mix(pRough, 0.42, lip);` : ''}
         pEye = dot2 * smoothstep(95.0, 12.0, away); pSheen = (0.25 + 0.75 * k.g) * (1.0 - 0.6 * crack);`,
     });
     const f = m.onBeforeCompile, key = m.customProgramCacheKey();
@@ -90,6 +93,8 @@
     m.onBeforeCompile = (sh) => { f(sh); sh.uniforms.uWayOn = U.on; sh.vertexShader = 'attribute float aKind; flat varying float vKind;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vKind = aKind;'); sh.fragmentShader = 'flat varying float vKind; uniform float uWayOn; vec3 pGlow = vec3(0.0);\n' + sh.fragmentShader.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += pGlow * uWayOn;'); };
     m.customProgramCacheKey = () => 'hall' + key; return G.cityLit(m); };
 
+  G.hallMat = hallMat;
+
   // ---- the ground of the city: its blocks, and streets with lamps between them. ox, oz: where the grid of houses starts -----
   G.freewayGround = (S, ox, oz) => { const U = G.freewayU, m = G.pbrInject(new T.MeshStandardMaterial({ roughness: 1, metalness: 0 }), S, {
     world: true, values: { pOx: ox, pOz: oz }, uniforms: { tA: S.c('asphalt'), tG: S.c('grass'), tK: S.c('concrete'), tW: S.wear() },
@@ -141,15 +146,17 @@
     if (i === 7) { sky('#0c1016', '#28303c'); const g = c.createLinearGradient(0, 330, 0, 430); g.addColorStop(0, '#e9eef4'); g.addColorStop(1, '#5a6674'); c.fillStyle = g; c.beginPath(); c.moveTo(430, 420); c.quadraticCurveTo(450, 350, 580, 336); c.quadraticCurveTo(690, 246, 830, 316); c.quadraticCurveTo(960, 336, 984, 420); c.fill(); disc(560, 420, 48, '#07080a'); disc(872, 420, 48, '#07080a'); disc(560, 420, 26, '#8b95a0'); disc(872, 420, 26, '#8b95a0'); c.fillStyle = '#ff3b2a'; c.fillRect(956, 366, 28, 12); big('HALO', 60, 150, '200 170px Arial', '#fff'); big('Leave the ground.', 66, 285, '300 60px Arial', '#aeb9c6'); }
   };
 
-  // ---- building it all --------------------------------------------------------------------------------------------------------
-  G.buildFreeway = function (game, S) {
-    const { scene, track, Q } = game, R = G.rng(512), U = G.freewayU, plan = G.freewayPlan(track), WO = G.WALK_OUT, up = new T.Vector3(0, 1, 0), q = new T.Quaternion(), m4 = new T.Matrix4(), v = new T.Vector3(), k3 = new T.Vector3(), col = new T.Color(), p = {};
+  G.wayPics = { sheet, drawSign, drawAd };
+
+  // ---- tools for building along a lap (also used by js/skyway.js) --------------------------------------------------------------
+  G.wayKit = function (game) {
+    const { scene, track, Q } = game, WO = G.WALK_OUT, up = new T.Vector3(0, 1, 0), q = new T.Quaternion(), m4 = new T.Matrix4(), v = new T.Vector3(), k3 = new T.Vector3(), col = new T.Color(), p = {};
     const grp = new T.Group(); scene.add(grp); const put = (g, mat, cast) => { const m = new T.Mesh(g, mat); m.castShadow = !!cast && !!Q.shadows; m.receiveShadow = !!Q.shadows; grp.add(m); return m; };
     // a strip along the lap: prof = [distance outwards from the verge, height] from the road side outwards, sharp: corners stay corners. uv in metres (across, along)
-    const strip = (s0, s1, sg, prof, sharp) => {
-      const n = Math.max(1, Math.round((s1 - s0) / 4)), segs = sharp ? prof.slice(1).map((b, i) => [prof[i], b]) : [prof], pos = [], uv = [], idx = []; let run = 0;
+    const strip = (s0, s1, sg, prof, sharp, { step = 4, flat } = {}) => { // it follows the height of the road, unless flat
+      const n = Math.max(1, Math.round((s1 - s0) / step)), segs = sharp ? prof.slice(1).map((b, i) => [prof[i], b]) : [prof], pos = [], uv = [], idx = []; let run = 0;
       for (const sp of segs) { const base = pos.length / 3, w = sp.length, d = [run]; for (let k = 1; k < w; k++) d.push((run += Math.hypot(sp[k][0] - sp[k - 1][0], sp[k][1] - sp[k - 1][1])));
-        for (let i = 0; i <= n; i++) { const s = s0 + ((s1 - s0) * i) / n; track.sample(G.wrap(s, track.length), p); for (let k = 0; k < w; k++) { const lat = sg * (WO + sp[k][0]); pos.push(p.x + p.rx * lat, sp[k][1], p.z + p.rz * lat); uv.push(d[k], s); } }
+        for (let i = 0; i <= n; i++) { const s = s0 + ((s1 - s0) * i) / n; track.sample(G.wrap(s, track.length), p); const y = flat ? 0 : track.heightAt(s); for (let k = 0; k < w; k++) { const lat = sg * (WO + sp[k][0]); pos.push(p.x + p.rx * lat, sp[k][1] + y, p.z + p.rz * lat); uv.push(d[k], s); } }
         for (let i = 0; i < n; i++) for (let k = 0; k < w - 1; k++) { const a = base + i * w + k, b = a + 1, c = a + w, e = c + 1; if (sg > 0) idx.push(a, b, c, b, e, c); else idx.push(a, c, b, b, c, e); } }
       const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new T.Float32BufferAttribute(uv, 2)); g.setIndex(idx); g.computeVertexNormals(); return g;
     };
@@ -160,6 +167,17 @@
     const at = (s, sg, out) => { track.sample(G.wrap(s, track.length), p); const lat = sg * (WO + out); return [p.x + p.rx * lat, p.z + p.rz * lat, Math.atan2(-p.tx, -p.tz)]; }, zone = (s) => Math.floor(G.wrap(s, track.length) / (track.length / 11)); game.camera.layers.enable(2);
     const paint = (g, c, kind) => { g = g.index ? g.toNonIndexed() : g; const k = new T.Color(c), n = g.attributes.position.count, a = new Float32Array(n * 3); for (let i = 0; i < n; i++) a.set([k.r, k.g, k.b], i * 3); g.setAttribute('color', new T.BufferAttribute(a, 3)); if (kind != null) g.setAttribute('aKind', new T.BufferAttribute(new Float32Array(n).fill(kind), 1)); return g; };
     const box = (w, h, d, x, y, z, c = 0xffffff) => paint(new T.BoxGeometry(w, h, d).translate(x, y, z), c), merge = (l) => ADDONS.mergeGeometries(l);
+    const place = (g, o, y = 0) => g.applyMatrix4(m4.compose(v.set(o.x, y, o.z), q.setFromAxisAngle(up, o.yaw), k3.set(1, 1, 1)));
+    // a box of sheet metal: uv in metres on every side; and one of the eight pictures on a sheet
+    const block = (w, h, d, c, kind) => { const parts = [], side = (len, yaw, off, k) => { const g = new T.PlaneGeometry(len, h).translate(0, h / 2, off).rotateY(yaw), u = g.attributes.uv; for (let i = 0; i < u.count; i++) u.setXY(i, u.getX(i) * len, u.getY(i) * h); parts.push(paint(g, c, k)); }; side(w, 0, d / 2, kind); side(w, Math.PI, d / 2, 0); side(d, Math.PI / 2, w / 2, 0); side(d, -Math.PI / 2, w / 2, 0); return parts; };
+    const cell = (g, i) => { const u = g.attributes.uv; for (let k = 0; k < u.count; k++) u.setXY(k, ((i % 2) + 0.004 + u.getX(k) * 0.992) / 2, 1 - ((i >> 1) + 1 - 0.004 - u.getY(k) * 0.992) / 4); return g; };
+    return { grp, put, strip, many, at, zone, paint, box, merge, place, block, cell };
+  };
+
+  // ---- building it all --------------------------------------------------------------------------------------------------------
+  G.buildFreeway = function (game, S) {
+    const { scene, track, Q } = game, R = G.rng(512), U = G.freewayU, plan = G.freewayPlan(track), WO = G.WALK_OUT, up = new T.Vector3(0, 1, 0), q = new T.Quaternion(), m4 = new T.Matrix4(), v = new T.Vector3(), k3 = new T.Vector3(), col = new T.Color(), p = {};
+    const { put, strip, many, at, zone, paint, box, merge, place, block, cell } = G.wayKit(game);
 
     const grass = G.pbrVerge(S), conc = G.cityLit(G.pbrConcrete(S, { world: true, tint: 0xd8d2c8, dust: 0.5 })), wall = wallMat(S), steel = G.cityLit(new T.MeshStandardMaterial({ color: 0x9aa0a4, roughness: 0.45, metalness: 0.55 }));
     const lot = G.cityLit(G.pbrInject(new T.MeshStandardMaterial({ roughness: 1, metalness: 0 }), S, { world: true, uniforms: { tA: S.c('asphalt'), tAN: S.n('asphalt'), tW: S.wear() }, surface: `vec3 w = texture2D(tW, wp.xz / 29.0).rgb; col = texture2D(tA, wp.xz / 2.8).rgb * vec3(1.25, 1.2, 1.12) * (0.6 + 0.7 * w.g) * (1.0 - 0.4 * smoothstep(0.4, 0.7, w.r));
@@ -204,8 +222,7 @@
     if (Q.level >= 3) { many(G.plantCards(4, 2.3, 1.5), G.cityLit(G.pbrPlant(S, 'bush')), bushes, false, true); many(G.plantCards(3, 1.2, 0.8), G.cityLit(G.pbrPlant(S, 'tuft')), tufts, false, true); }
 
     // halls and containers: one mesh, uv in metres on every side
-    const block = (w, h, d, c, kind) => { const parts = [], side = (len, yaw, off, k) => { const g = new T.PlaneGeometry(len, h).translate(0, h / 2, off).rotateY(yaw), u = g.attributes.uv; for (let i = 0; i < u.count; i++) u.setXY(i, u.getX(i) * len, u.getY(i) * h); parts.push(paint(g, c, k)); }; side(w, 0, d / 2, kind); side(w, Math.PI, d / 2, 0); side(d, Math.PI / 2, w / 2, 0); side(d, -Math.PI / 2, w / 2, 0); return parts; };
-    const top = (w, d, h) => new T.BoxGeometry(w, 0.5, d).translate(0, h, 0), all = [], tops = []; const place = (g, o, y = 0) => g.applyMatrix4(m4.compose(v.set(o.x, y, o.z), q.setFromAxisAngle(up, o.yaw), k3.set(1, 1, 1)));
+    const top = (w, d, h) => new T.BoxGeometry(w, 0.5, d).translate(0, h, 0), all = [], tops = [];
     for (const o of halls) { for (const g of block(o.w, o.h, o.d, o.c, o.k)) all.push(place(g, o)); tops.push(place(top(o.w + 0.5, o.d + 0.5, o.h), o).toNonIndexed()); for (let k = 0; k < 3; k++) tops.push(place(new T.BoxGeometry(2 + R() * 2, 1.2 + R(), 2).translate((R() - 0.5) * (o.w - 6), o.h + 0.8, (R() - 0.5) * (o.d - 5)), o).toNonIndexed()); }
     for (const o of boxes) { for (const g of block(2.44, 2.6, 12.2, o.c, 0)) all.push(place(g, o, o.y)); const g = paint(new T.PlaneGeometry(2.44, 12.2).rotateX(-Math.PI / 2).translate(0, 2.6, 0), o.c, 0); all.push(place(g, o, o.y)); }
     if (all.length) put(merge(all), hallMat(S, U), true); if (tops.length) put(merge(tops), conc, true);
@@ -216,7 +233,7 @@
     for (const y of [0, 1.7]) for (const z of [-0.75, 0.75]) bar([-half, Y0 + y, z], [half, Y0 + y, z], 0.11);
     for (let i = 0, n = 16; i < n; i++) { const a = -half + (2 * half * i) / n, b = -half + (2 * half * (i + 1)) / n; for (const z of [-0.75, 0.75]) bar([a, Y0 + (i % 2 ? 1.7 : 0), z], [b, Y0 + (i % 2 ? 0 : 1.7), z], 0.06); bar([a, Y0, i % 2 ? 0.75 : -0.75], [b, Y0, i % 2 ? -0.75 : 0.75], 0.05); }
     for (const x of [-half, half]) { for (const z of [-0.75, 0.75]) bar([x, 0, z], [x, Y0 + 1.7, z], 0.2); for (let y = 0.6; y < Y0; y += 1.6) bar([x, y, -0.75], [x, y + 1.4, 0.75], 0.06); }
-    const faces = [], backs = [], cell = (g, i) => { const u = g.attributes.uv; for (let k = 0; k < u.count; k++) u.setXY(k, ((i % 2) + 0.004 + u.getX(k) * 0.992) / 2, 1 - ((i >> 1) + 1 - 0.004 - u.getY(k) * 0.992) / 4); return g; };
+    const faces = [], backs = [];
     const gants = spots.map((s, n) => { track.sample(s, p); const yaw = Math.atan2(-p.tx, -p.tz), o = { x: p.x, z: p.z, yaw }; // three pieces of the lap to read: left, middle, right
       const set = n % 3 === 0 ? [[-9.5, 0], [9.5, 1 + (n % 5)]] : n % 3 === 1 ? [[-10.5, 3], [0, 6 + ((n >> 1) % 2)], [10.5, 2]] : [[-6, 5], [8.5, 4]];
       for (const [x, i] of set) { const y = Y0 + 1.1, g = cell(new T.PlaneGeometry(9, 4.5), i).translate(x, y, 1.02); faces.push(place(g, o)); backs.push(place(new T.BoxGeometry(9.1, 4.6, 0.12).translate(x, y, 0.94), o).toNonIndexed()); }

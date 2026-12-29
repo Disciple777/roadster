@@ -1,7 +1,7 @@
 # Realistic graphics: how a track gets them
 
-Done: the Canyon ([canyon.md](canyon.md)), Lake Atitlán ([atitlan.md](atitlan.md)), Alpine ([alps.md](alps.md)), Devil's Fjord ([fjord.md](fjord.md)), Downtown ([city.md](city.md)), Volcano Island ([isle.md](isle.md)) and the Expressway ([highway.md](highway.md)), each with what was made, numbers and before/after pictures. This page is the process,
-to repeat for the next tracks. The textures are made in ArtCraft: **MaterialCraft** for surfaces that tile (rock, sand, road,
+Done: the Canyon ([canyon.md](canyon.md)), Lake Atitlán ([atitlan.md](atitlan.md)), Alpine ([alps.md](alps.md)), Devil's Fjord ([fjord.md](fjord.md)), Downtown ([city.md](city.md)), Volcano Island ([isle.md](isle.md)), the Expressway ([highway.md](highway.md)) and the Skyway ([skyway.md](skyway.md)): all eight tracks, each with what was made, numbers and before/after pictures. This page is the process,
+to repeat for new tracks. The textures are made in ArtCraft: **MaterialCraft** for surfaces that tile (rock, sand, road,
 concrete, plants) and **TextureCraft** for single objects (boulders, rock towers, cactus). Both are driven through MCP by scripts,
 so everything can be remade or changed by editing a script and running it again. Nothing about driving, collisions or lap times changes.
 
@@ -28,7 +28,8 @@ so everything can be remade or changed by editing a script and running it again.
    From `js/fjord.js`: waterfalls (`G.pbrFalls`), boards and roofs that follow each wall (`G.pbrFace`), boats. Puddles and moss: `RAINY`.
    From `js/street.js`: light from street lamps on any material (`G.cityLit`), a wet street that mirrors its houses (`G.streetBake`, `G.pbrStreet`), house fronts with rooms and shops (`G.cityFacade`), neon words.
    From `js/isle.js`: lava (`G.pbrLava`, `G.lavaMap` for streams on the land and their glow), sparks (`G.lavaSparks`), palms (`G.palmTree`).
-   From `js/freeway.js`: roadsides from a list of distances and heights (`strip`), barriers, sound walls, sign gantries, billboards, halls, city ground.
+   From `js/freeway.js`: tools for building along a lap (`G.wayKit`: `strip` makes a roadside from a list of distances and heights), barriers, sound walls, sign gantries, billboards, halls, city ground.
+   From `js/skyway.js`: harbour water that mirrors a town, quays, decks on piers, cables, yachts, cranes, containers, parked cars.
    Look first at what other tracks already have: `BORROW` takes their files, which saves work, storage and download.
    Contact shadows and haze: add the track to `AIR` in `js/air.js` (height of the ground, how thick, dust colour). Look at it at sunset too.
 6. **Check.** After pictures with the same command. Then `--time` before and after, one run at a time; `--quality low` and `medium`
@@ -48,7 +49,7 @@ so everything can be remade or changed by editing a script and running it again.
 | Editable MaterialCraft files | `tools/materials/sources/<track>/*.sbs` |
 | Editable TextureCraft files (about 70 MB each, not in git) | `Documents/ArtCraft/Agents/TextureCraft/<track>/*.tcraft` |
 | What the game loads | `textures/<track>/` |
-| Shaders | `js/pbr.js`, `js/lake.js`, `js/alps.js`, `js/fjord.js`, `js/isle.js`, `js/street.js`, `js/freeway.js` |
+| Shaders | `js/pbr.js`, `js/lake.js`, `js/alps.js`, `js/fjord.js`, `js/isle.js`, `js/street.js`, `js/freeway.js`, `js/skyway.js` |
 
 `_c.webp` is colour. `_n.webp` is packed: red and green are the bumps, blue is the roughness. `wear.webp`: red cracks, green blotches,
 blue streaks, laid over everything at a larger scale so the repeats don't show.
@@ -100,6 +101,10 @@ blue streaks, laid over everything at a larger scale so the repeats don't show.
 - Skip what is never seen: leaving out the deep sea floor removed about a fifth of the triangles. Distant trees don't need to be in the car's paint.
 - Small things (rooftop boxes, posts, bushes, trunks) don't show in the car's paint: `layers.set(2)` leaves them out of the reflection.
 - Repeated maths in a Pixel processor over a whole 2048 tile takes minutes: draw one small tile and layer copies of it at other sizes (`ivy`).
+- A raised road only feels high when you can look out and down: keep the houses beside it low and far off, and put something below.
+- The place of the sun is part of the design: at the end of the best stretch it is worth more than any texture.
+- Water can mirror a simple drawing of the town (rows of blocks with lit windows) for almost nothing; the waves hide that it is not the real one.
+- After moving shared code, load every track that uses it: the Expressway stopped loading over one forgotten name.
 - Check what else is using the graphics card (`nvidia-smi`) before trusting a frame rate, and run old and new in turns.
 - Plant in patches so what is out of sight is skipped, but not too small: 780 extra objects cost 3 ms of processor time. About 480 m for trees and 260 m
   for plants works. Time Medium as well, because it can be slower than High.

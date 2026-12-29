@@ -5,9 +5,11 @@
 (function () {
   const G = window.G, T = window.THREE;
   const HEAD = 8.8, CELL = 3, TALL = 64; // height of the lamps; metres per spot of the lamp map; metres of facade in the strip
-  const U = { tLamps: { value: null }, uLampBox: { value: new T.Vector4(0, 0, 1, 1) }, uLampCol: { value: new T.Color(0) }, uGlowCol: { value: new T.Color(0) }, tStripR: { value: null }, tStripL: { value: null }, uLap: { value: 1 } };
+  const U = { tLamps: { value: null }, tLampY: { value: null }, uLampBox: { value: new T.Vector4(0, 0, 1, 1) }, uLampCol: { value: new T.Color(0) }, uGlowCol: { value: new T.Color(0) }, tStripR: { value: null }, tStripL: { value: null }, uLap: { value: 1 } };
   G.streetU = U;
 
+  // on the skyway the road under each lamp has a height of its own (tLampY)
+  const decks = () => G.TRACK && G.TRACK.theme === 'skyway', high = (s) => (decks() ? s.replace('uniform sampler2D tLamps;', 'uniform sampler2D tLamps, tLampY;').replace('float e = 0.0;', 'float e = 0.0; vec2 ly = textureLod(tLampY, q, 0.0).rg;').replace('8.8 - p.y', '8.8 + (i == 0 ? ly.x : ly.y) - p.y').replace('max(p.y, 0.0)', 'max(p.y - ly.x, 0.0)') : s);
   const LAMP = `
     uniform sampler2D tLamps; uniform vec4 uLampBox; uniform vec3 uLampCol, uGlowCol;
     vec3 cityLamp(vec3 p, vec3 n){
@@ -20,12 +22,13 @@
 
   // where the lamps are: for every spot of the city the two nearest ones
   G.streetLamps = function (track, list) {
-    const pad = 60, x0 = track.minX - pad, z0 = track.minZ - pad, nx = Math.ceil((track.maxX - track.minX + 2 * pad) / CELL), nz = Math.ceil((track.maxZ - track.minZ + 2 * pad) / CELL), a = new Float32Array(nx * nz * 4).fill(1e5), best = new Float32Array(nx * nz * 2).fill(1e9);
-    for (const [lx, lz] of list) for (let j = Math.max(0, Math.floor((lz - z0 - 48) / CELL)); j < Math.min(nz, (lz - z0 + 48) / CELL); j++) for (let i = Math.max(0, Math.floor((lx - x0 - 48) / CELL)); i < Math.min(nx, (lx - x0 + 48) / CELL); i++) {
+    const pad = 60, x0 = track.minX - pad, z0 = track.minZ - pad, nx = Math.ceil((track.maxX - track.minX + 2 * pad) / CELL), nz = Math.ceil((track.maxZ - track.minZ + 2 * pad) / CELL), a = new Float32Array(nx * nz * 4).fill(1e5), best = new Float32Array(nx * nz * 2).fill(1e9), hs = new Float32Array(nx * nz * 2);
+    for (const [lx, lz, ly = 0] of list) for (let j = Math.max(0, Math.floor((lz - z0 - 48) / CELL)); j < Math.min(nz, (lz - z0 + 48) / CELL); j++) for (let i = Math.max(0, Math.floor((lx - x0 - 48) / CELL)); i < Math.min(nx, (lx - x0 + 48) / CELL); i++) {
       const k = j * nx + i, d = (x0 + (i + 0.5) * CELL - lx) ** 2 + (z0 + (j + 0.5) * CELL - lz) ** 2;
-      if (d < best[k * 2]) { best[k * 2 + 1] = best[k * 2]; a[k * 4 + 2] = a[k * 4]; a[k * 4 + 3] = a[k * 4 + 1]; best[k * 2] = d; a[k * 4] = lx; a[k * 4 + 1] = lz; } else if (d < best[k * 2 + 1]) { best[k * 2 + 1] = d; a[k * 4 + 2] = lx; a[k * 4 + 3] = lz; }
+      if (d < best[k * 2]) { hs[k * 2 + 1] = hs[k * 2]; hs[k * 2] = ly; best[k * 2 + 1] = best[k * 2]; a[k * 4 + 2] = a[k * 4]; a[k * 4 + 3] = a[k * 4 + 1]; best[k * 2] = d; a[k * 4] = lx; a[k * 4 + 1] = lz; } else if (d < best[k * 2 + 1]) { hs[k * 2 + 1] = ly; best[k * 2 + 1] = d; a[k * 4 + 2] = lx; a[k * 4 + 3] = lz; }
     }
     const t = new T.DataTexture(a, nx, nz, T.RGBAFormat, T.FloatType); t.needsUpdate = true; // nearest spot, exact positions: no blur to go wrong
+    if (decks()) { const y = new T.DataTexture(hs, nx, nz, T.RGFormat, T.FloatType); y.needsUpdate = true; U.tLampY.value = y; }
     U.tLamps.value = t; U.uLampBox.value.set(x0, z0, nx * CELL, nz * CELL);
   };
   G.streetTod = (t) => { U.uLampCol.value.setRGB(1, 0.74, 0.46).multiplyScalar(t.lampPool * 3.5); U.uGlowCol.value.setRGB(1, 0.8, 0.62).multiplyScalar(t.lampPool * 0.3); };
@@ -40,7 +43,7 @@
           cM = modelMatrix * instanceMatrix;
         #endif
         vCp = (cM * vec4(transformed, 1.0)).xyz; vCn = mat3(cM) * normal; }`);
-      sh.fragmentShader = 'varying vec3 vCp; varying vec3 vCn;\n' + LAMP + sh.fragmentShader.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += diffuseColor.rgb * cityLamp(vCp, normalize(vCn))' + (gloss ? ' * 0.3;' : ';') + (gloss ? ` { vec3 cR = reflect(normalize(vCp - cameraPosition), normalize(vCn)); vec4 cl = textureLod(tLamps, (vCp.xz - uLampBox.xy) / uLampBox.zw, 0.0); for (int i = 0; i < 2; i++) { vec3 cL = vec3((i == 0 ? cl.xy : cl.zw) - vCp.xz, ${HEAD.toFixed(1)} - vCp.y).xzy; float cd = length(cL); totalEmissiveRadiance += uLampCol * ${gloss.toFixed(2)} * pow(max(dot(cR, cL / cd), 0.0), 260.0) * smoothstep(40.0, 10.0, cd); } }` : '')); };
+      sh.fragmentShader = 'varying vec3 vCp; varying vec3 vCn;\n' + high(LAMP) + sh.fragmentShader.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += diffuseColor.rgb * cityLamp(vCp, normalize(vCn))' + (gloss ? ' * 0.3;' : ';') + (gloss ? ` { vec3 cR = reflect(normalize(vCp - cameraPosition), normalize(vCn)); vec4 cl = textureLod(tLamps, (vCp.xz - uLampBox.xy) / uLampBox.zw, 0.0);${decks() ? ' vec2 cy = textureLod(tLampY, (vCp.xz - uLampBox.xy) / uLampBox.zw, 0.0).rg;' : ''} for (int i = 0; i < 2; i++) { vec3 cL = vec3((i == 0 ? cl.xy : cl.zw) - vCp.xz, ${HEAD.toFixed(1)}${decks() ? ' + (i == 0 ? cy.x : cy.y)' : ''} - vCp.y).xzy; float cd = length(cL); totalEmissiveRadiance += uLampCol * ${gloss.toFixed(2)} * pow(max(dot(cR, cL / cd), 0.0), 260.0) * smoothstep(40.0, 10.0, cd); } }` : '')); };
     m.customProgramCacheKey = () => 'lit' + gloss + key + f.toString().length; m.userData.lit = true; return m;
   };
 
@@ -75,7 +78,7 @@
     });
     const f = m.onBeforeCompile, key = m.customProgramCacheKey(), taps = S.detail ? 7 : 3;
     m.onBeforeCompile = (sh) => { f(sh); Object.assign(sh.uniforms, U, { uZen: G.skyU.uZen, uHor: G.skyU.uHor });
-      sh.fragmentShader = `float pWet = 0.0; vec2 pLocal = vec2(0.0); uniform sampler2D tStripR, tStripL; uniform float uLap; uniform vec3 uZen, uHor;\n` + LAMP + `
+      sh.fragmentShader = `float pWet = 0.0; vec2 pLocal = vec2(0.0); uniform sampler2D tStripR, tStripL; uniform float uLap; uniform vec3 uZen, uHor;\n` + high(LAMP) + `
         vec4 strip(float sg, float s, float h, float lod){ vec2 q = vec2(s / uLap, h / ${TALL.toFixed(1)}); return h < 0.0 || h > ${TALL.toFixed(1)} ? vec4(0.0) : sg > 0.0 ? textureLod(tStripR, vec2(1.0 - q.x, q.y), lod) : textureLod(tStripL, q, lod); }
         ` + sh.fragmentShader.replace('#include <lights_fragment_maps>', '').replace('#include <emissivemap_fragment>', `{
         vec3 wn = normalize((vec4(normal, 0.0) * viewMatrix).xyz), V = normalize(cameraPosition - vPwp);
@@ -158,7 +161,7 @@
         float inR(vec2 f, vec4 r){ vec2 a = step(r.xy, f) * step(f, r.zw); return a.x * a.y; }
         // looks into a box behind the wall. p: where the eye enters (metres), d: its direction (z = inwards). returns which side it meets (0 back, 1 ceiling, 2 floor, 3 side) and where
         vec4 room(vec2 p, vec3 d, vec3 size){ vec3 t = vec3(((d.x > 0.0 ? size.x : 0.0) - p.x) / d.x, ((d.y > 0.0 ? size.y : 0.0) - p.y) / d.y, size.z / d.z); float k = min(t.x, min(t.y, t.z)); vec3 q = vec3(p, 0.0) + d * k; return vec4(q, k == t.z ? 0.0 : k == t.y ? (d.y > 0.0 ? 1.0 : 2.0) : 3.0); }
-        ` + LAMP + sh.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
+        ` + high(LAMP) + sh.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
         {
           vec3 bn = normalize(vWN), wall = diffuseColor.rgb, eye = vWPos - cameraPosition; float sty = floor(vSty.x + 0.5), seed = vSty.y * 97.0, fh = vSty.z, bay = vSty.w, u = vFaceU, W = vFaceWT.x, top = vFaceWT.y, y = vWPos.y;
           const float gH = 4.6; vec2 gx = dFdx(vec2(u, y)), gy = dFdy(vec2(u, y)); vec3 wr0 = texture2D(tW, vec2(u + seed * 3.0, y) / 31.0).rgb;

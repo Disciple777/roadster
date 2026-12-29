@@ -25,7 +25,7 @@
     // four lanes on concrete decks: a flyover that peels off to the right, climbs and loops back over the road it
     // just left, a long viaduct, footbridges low enough to clip if you jump, and signalled cross streets at ground level
     skyway: {
-      name: 'SKYWAY', tod: 'sunset', tag: 'elevated loop', fwd: [-5.4, -1.8, 1.8, 5.4], onc: [], road: 8, walk: 9.8, wall: 9.5, grid: [-1.9, 1.9], traffic: 1.2, fill: 0.85,
+      name: 'SKYWAY', theme: 'skyway', tod: 'sunset', tag: 'elevated loop', fwd: [-5.4, -1.8, 1.8, 5.4], onc: [], road: 8, walk: 9.8, wall: 9.5, grid: [-1.9, 1.9], traffic: 1.2, fill: 0.85,
       elev: true, trees: false, bridges: true, noCourse: true,
       ctrl: [
         [-640, -430, 0], [-340, -432, 0], [-60, -425, 0], [130, -400, 0], [260, -340, 0], [380, -262, 1.5],
@@ -683,7 +683,7 @@
         roadMat.envMapIntensity = 1.4;
       }
       const surf = G.surfaces(G.TRACK.theme, Q); // realistic textures, on the tracks that have them
-      const road = new T.Mesh(this.ribbon(-G.ROAD_HALF, 0.0, G.ROAD_HALF, 0.0, roadTile), surf ? ({ city: G.pbrStreet, highway: G.pbrFreeway }[G.TRACK.theme] || G.pbrRoad)(surf, roadMask(), 2 * G.ROAD_HALF, roadTile) : roadMat);
+      const road = new T.Mesh(this.ribbon(-G.ROAD_HALF, 0.0, G.ROAD_HALF, 0.0, roadTile), surf ? ({ city: G.pbrStreet, highway: G.pbrFreeway, skyway: G.pbrFreeway }[G.TRACK.theme] || G.pbrRoad)(surf, roadMask(), 2 * G.ROAD_HALF, roadTile, G.LANES.length, G.TRACK.theme === 'skyway') : roadMat);
       road.receiveShadow = true;
       group.add(road);
 
@@ -749,6 +749,7 @@
     // concrete: parapets, deck slabs and their edges, pillars under the high parts, and the footbridges
     buildDecks(group, Q) {
       const WO = G.WALK_OUT, N = this.N;
+      if (!this.wild && G.surfaces(G.TRACK.theme, Q)) return; // the realistic skyway builds its own (js/skyway.js)
       const surf = this.wild && G.surfaces(G.TRACK.theme, Q);
       const conc = surf ? G.pbrConcrete(surf, { su: 1, sv: 8, dust: 0.45 }) : new T.MeshStandardMaterial({ color: 0x74767c, roughness: 0.88, side: T.DoubleSide, vertexColors: true });
       const under = new T.MeshStandardMaterial({ color: 0x3a3b40, roughness: 0.95, side: T.DoubleSide });
