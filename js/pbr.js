@@ -32,12 +32,16 @@
     grass: 0x394418, canopy: 0x40542a, water: 0x1d4650, cloud: 0xf0f0f0, tuft: 0x5c7030, bush: 0x30481e, bougain: 0x8e1854, leaves: 0x3e5622, boards: 0xc7c4c1,
     asphalt: 0x444341, concrete: 0x949494, wear: 0x008080, lava1: 0x857963, lava2: 0x857963, lava3: 0x857963,
   };
+  SETS.highway = { // see js/freeway.js
+    panel: 0x928a7f, ivy: 0x374e22, siding: 0xc6c7c6, grass: 0x394418, leaves: 0x3e5622, needles: 0x2e4624, bush: 0x30481e, tuft: 0x5c7030, brick: 0xa99f99, ashlar: 0xc3bfb6, roof: 0x5c5b5b, asphalt: 0x444341, concrete: 0x949494, wear: 0x008080,
+  };
   // pictures a track takes from another one's folder instead of having its own copy
   const from = (track, names) => Object.fromEntries(names.split(',').map((n) => [n, track]));
   const BORROW = { fjord: Object.assign(from('atitlan', 'grass,shore,water,cloud,tuft,bush,leaves'), from('alps', 'snow,asphalt,concrete,stone,wood,wear,lava1,lava2,lava3')), city: Object.assign(from('atitlan', 'leaves,bush'), from('alps', 'asphalt,concrete,wear')),
-    isle: Object.assign(from('atitlan', 'grass,canopy,water,cloud,tuft,bush,bougain,leaves,lava1,lava2,lava3'), from('alps', 'asphalt,concrete,wear'), from('fjord', 'boards')) };
+    isle: Object.assign(from('atitlan', 'grass,canopy,water,cloud,tuft,bush,bougain,leaves,lava1,lava2,lava3'), from('alps', 'asphalt,concrete,wear'), from('fjord', 'boards')),
+    highway: Object.assign(from('atitlan', 'grass,leaves,needles,bush,tuft'), from('alps', 'asphalt,concrete,wear'), from('city', 'brick,ashlar,roof')) };
   // see-through plants (one picture with an alpha), and the loose dirt that lies on roads and walls: [material, how much of it]
-  const CARDS = 'tuft,sage,bush,agave,maize,bougain,leaves,needles,cloud,twigs,bough,heather,falls,frond,fern,banana'.split(','), DIRT = { canyon: ['sand', 1], atitlan: ['earth', 0.42], alps: ['slush', 0.6], fjord: ['heath', 0.4], city: ['asphalt', 0.12], isle: ['sand', 0.3] };
+  const CARDS = 'tuft,sage,bush,agave,maize,bougain,leaves,needles,cloud,twigs,bough,heather,falls,frond,fern,banana'.split(','), DIRT = { canyon: ['sand', 1], atitlan: ['earth', 0.42], alps: ['slush', 0.6], fjord: ['heath', 0.4], city: ['asphalt', 0.12], isle: ['sand', 0.3], highway: ['asphalt', 0.2] };
   // where it snows: snow on whatever faces the sky, except in tunnels (their surfaces are darkened by vertex colour)
   const SNOWY = { alps: true };
   // where it rains: puddles on the road that mirror the sky, moss on top of the rocks

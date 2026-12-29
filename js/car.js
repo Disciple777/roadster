@@ -559,7 +559,7 @@ material.clearcoat *= mix(0.25, 1.0, paintMask);`);
 
   // build any car in the roster. GLB cars must have been loaded with G.loadCar first; until then (or if the file
   // is missing) the THRUSTER stands in. Returns the same model shape as buildRoadster.
-  G.buildCar = function (...a) { const m = buildCar(...a); if (G.TRACK && G.TRACK.theme === 'city') G.streetCar(m.group); return m; }; // street lamps shine on it (js/street.js)
+  G.buildCar = function (...a) { const m = buildCar(...a); if (G.TRACK && (G.TRACK.theme === 'city' || G.TRACK.theme === 'highway')) G.streetCar(m.group); return m; }; // street lamps shine on it (js/street.js)
   const buildCar = function (id, paintHex, opts = {}) {
     const car = G.carInfo(id);
     const asset = car.glb && glbReady[id];

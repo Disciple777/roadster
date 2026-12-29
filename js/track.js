@@ -16,7 +16,7 @@
     },
     // eight lanes, all running with the race: long sweepers and a hairpin-free flow
     highway: {
-      name: 'EXPRESSWAY', tod: 'dusk', tag: '8-lane freeway', fwd: [-12.6, -9.0, -5.4, -1.8, 1.8, 5.4, 9.0, 12.6], onc: [], road: 15.6, walk: 19.6, wall: 19.2, grid: [-1.9, 1.9], traffic: 1.3, fill: 0.6,
+      name: 'EXPRESSWAY', theme: 'highway', tod: 'dusk', tag: '8-lane freeway', fwd: [-12.6, -9.0, -5.4, -1.8, 1.8, 5.4, 9.0, 12.6], onc: [], road: 15.6, walk: 19.6, wall: 19.2, grid: [-1.9, 1.9], traffic: 1.3, fill: 0.6,
       ctrl: [
         [-720, -340], [-240, -420], [240, -380], [680, -450], [1000, -240], [1040, 120], [800, 380],
         [400, 340], [120, 520], [-320, 560], [-760, 450], [-1000, 160], [-960, -160],
@@ -683,7 +683,7 @@
         roadMat.envMapIntensity = 1.4;
       }
       const surf = G.surfaces(G.TRACK.theme, Q); // realistic textures, on the tracks that have them
-      const road = new T.Mesh(this.ribbon(-G.ROAD_HALF, 0.0, G.ROAD_HALF, 0.0, roadTile), surf ? (G.TRACK.theme === 'city' ? G.pbrStreet : G.pbrRoad)(surf, roadMask(), 2 * G.ROAD_HALF, roadTile) : roadMat);
+      const road = new T.Mesh(this.ribbon(-G.ROAD_HALF, 0.0, G.ROAD_HALF, 0.0, roadTile), surf ? ({ city: G.pbrStreet, highway: G.pbrFreeway }[G.TRACK.theme] || G.pbrRoad)(surf, roadMask(), 2 * G.ROAD_HALF, roadTile) : roadMat);
       road.receiveShadow = true;
       group.add(road);
 
@@ -700,8 +700,9 @@
       const curbMat = surf ? G.pbrConcrete(surf, { su: 0.16, sv: 8 }) : new T.MeshStandardMaterial({ color: 0x8a8a8e, roughness: 0.8, side: T.DoubleSide, vertexColors: true });
       for (const sg of [1, -1]) {
         const RH = G.ROAD_HALF, WO = G.WALK_OUT;
-        const PO = surf && G.TRACK.theme === 'city' ? WO + 1.6 : WO, top = this.ribbon(sg > 0 ? RH : -PO, 0.16, sg > 0 ? PO : -RH, 0.16, 8);
-        const m = new T.Mesh(top, surf && G.TRACK.theme === 'city' ? G.pbrPavement(surf, sg, 8) : walkMat); m.receiveShadow = true; group.add(m);
+        const way = surf && G.TRACK.theme === 'highway', PO = surf && G.TRACK.theme === 'city' ? WO + 1.6 : way ? WO + 0.4 : WO, // the expressway has a grass verge up to its barrier
+           top = this.ribbon(sg > 0 ? RH : -PO, 0.16, sg > 0 ? PO : -RH, 0.16, 8);
+        const m = new T.Mesh(top, surf && G.TRACK.theme === 'city' ? G.pbrPavement(surf, sg, 8) : way ? G.pbrVerge(surf) : walkMat); m.receiveShadow = true; group.add(m);
         group.add(new T.Mesh(this.ribbon(sg * RH, 0.0, sg * RH, 0.16, 8), curbMat));
         // red LED edge strip (the reference ramp's red edge lights)
         const led = new T.Mesh(this.ribbon(sg * (RH - 0.02), 0.03, sg * (RH - 0.02), 0.11, 8),

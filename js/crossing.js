@@ -142,7 +142,7 @@
       const zebraTex = G.canvasTexture(64, 16, (ctx, W, H) => { ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H); ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, W / 2, H); }, { repeat: true });
       const zebraM = new T.MeshStandardMaterial({ color: 0xe8e8e2, alphaMap: zebraTex, transparent: true, roughness: 0.7, polygonOffset: true, polygonOffsetFactor: -1 });
       const lineM = new T.MeshStandardMaterial({ color: 0xe8e8e2, roughness: 0.7, polygonOffset: true, polygonOffsetFactor: -1 });
-      this.mats.push(zebraM, lineM); if (G.TRACK.theme === 'city' && G.surfaces('city', Q)) for (const m of [streetM, zebraM, lineM]) G.cityLit(m); // lamplight falls on them (js/street.js)
+      this.mats.push(zebraM, lineM); if ((G.TRACK.theme === 'city' || G.TRACK.theme === 'highway') && G.surfaces(G.TRACK.theme, Q)) for (const m of [streetM, zebraM, lineM]) G.cityLit(m); // lamplight falls on them (js/street.js)
       const m4 = new T.Matrix4(), v1 = new T.Vector3(), v2 = new T.Vector3(), v3 = new T.Vector3(0, 1, 0);
       // a flat quad: local X along (ax, az), local Y along (bx, bz), centred on (x, y, z)
       const quad = (mat, x, y, z, ax, az, w, bx, bz, h, uRep, vRep) => {

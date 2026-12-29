@@ -50,8 +50,8 @@
     const { scene, track, Q } = game;
     const tod = G.todOf(game.settings);
     const R = G.rng(1234);
-    const city = { tod, update: null }, street = G.TRACK.theme === 'city' ? G.surfaces('city', Q) : null, lit = street ? G.cityLit : (m) => m; // street: the realistic city (js/street.js)
-    if (street) G.streetTod(tod);
+    const city = { tod, update: null }, street = G.TRACK.theme === 'city' ? G.surfaces('city', Q) : null, way = G.TRACK.theme === 'highway' ? G.surfaces('highway', Q) : null, real1 = street || way, lit = real1 ? G.cityLit : (m) => m; // street: the realistic city (js/street.js); way: the realistic expressway (js/freeway.js)
+    if (real1) G.streetTod(tod);
 
     // ---------- sky ----------
     const skyMat = new T.ShaderMaterial({
@@ -59,7 +59,7 @@
       uniforms: {
         uZen: { value: new T.Color(tod.zenith) }, uHor: { value: new T.Color(tod.horizon) },
         uGlow: { value: new T.Color(tod.glow) }, uSun: { value: new T.Vector3(...tod.sunDir).normalize() },
-        uReal: { value: G.surfaces(G.TRACK.theme, Q) ? (street ? 3 : G.TRACK.theme === 'fjord' ? 2 : 1) : 0 }, uStars: { value: tod.stars }, uTime: { value: 0 }, uNight: { value: tod.stars },
+        uReal: { value: G.surfaces(G.TRACK.theme, Q) ? (street ? 3 : G.TRACK.theme === 'fjord' ? 2 : way ? 1.25 : 1) : 0 }, uStars: { value: tod.stars }, uTime: { value: 0 }, uNight: { value: tod.stars },
       },
       vertexShader: `varying vec3 vDir; void main(){ vDir = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); gl_Position.z = gl_Position.w; }`,
       fragmentShader: `
@@ -83,7 +83,9 @@
               vec2 q = d.xz / (y + 0.16) * 1.15 + uTime * 0.0025;
               float c = cf(q * vec2(0.8, 1.7) + cf(q * 1.3) * 1.4), t = smoothstep(uReal > 1.5 ? 0.18 : 0.5, uReal > 1.5 ? 0.8 : 0.86, c) * smoothstep(0.0, 0.2, y); // 2: rain clouds
               if (uReal > 1.5) col = mix(col, uZen * 0.72, smoothstep(0.35, 0.75, cf(q * 0.9 + 3.0)) * smoothstep(0.02, 0.25, y) * 0.6);
-              col = mix(col, (mix(uHor, vec3(1.0), 0.7)) * (0.92 + 0.35 * pow(sd, 6.0)), t * 0.72);
+              vec3 cc = (mix(uHor, vec3(1.0), 0.7)) * (0.92 + 0.35 * pow(sd, 6.0));
+              if (uReal > 1.1 && uReal < 1.5) { float low = smoothstep(0.5, 0.08, abs(uSun.y)); cc = mix(cc, mix(mix(uGlow, uHor, 0.35) * (1.0 + 0.8 * pow(sd, 3.0)), mix(uZen, uHor, 0.4) * 0.75, smoothstep(0.12, 0.6, y + 0.25 * c)), low); } // over the expressway the low sun lights them from below
+              col = mix(col, cc, t * 0.72);
             }
             col += vec3(1.0, 0.93, 0.8) * (pow(sd, 24.0) * 0.22 + pow(sd, 350.0) * 0.8);
             col += vec3(1.0,0.92,0.78) * smoothstep(0.9990, 0.9995, sd) * 6.0;
@@ -155,7 +157,7 @@
       for (let i = 0; i < 6000; i++) { const g = 20 + R() * 30 | 0; ctx.fillStyle = `rgba(${g},${g},${g + 4},0.5)`; ctx.fillRect(R() * W, R() * H, 2, 2); }
     }, { repeat: true });
     groundTex.repeat.set(400, 400);
-    const ground = new T.Mesh(new T.PlaneGeometry(5000, 5000), lit(new T.MeshStandardMaterial({ map: groundTex, roughness: 0.95 })));
+    const ground = new T.Mesh(new T.PlaneGeometry(5000, 5000), way ? G.freewayGround(way, track.minX - Q.cityRange, track.minZ - Q.cityRange) : lit(new T.MeshStandardMaterial({ map: groundTex, roughness: 0.95 })));
     ground.rotation.x = -Math.PI / 2; ground.position.y = -0.02; ground.receiveShadow = true;
     if (!wild) scene.add(ground); // wild circuits stand on their own terrain (with holes in it)
 
@@ -179,14 +181,14 @@
     for (const sg of [1, -1]) {
       let s = 0;
       while (s < track.length) {
-        const w = 14 + R() * 18, d = 14 + R() * 16;
+        const w = 14 + R() * 18, d = (14 + R() * 16) * (way ? 0.75 : 1);
         let h = 10 + R() * 45;
         if (R() < 0.12) h = 70 + R() * 90;
         const p = track.sample(s + w / 2, {});
-        const lat = sg * (G.WALK_OUT + 1.5 + d / 2);
+        const lat = sg * (G.WALK_OUT + (way ? 20.5 : 1.5) + d / 2);
         const cx = p.x + p.rx * lat, cz = p.z + p.rz * lat;
         const yaw = Math.atan2(-p.tz, p.tx); // local X along the road, local Z (depth) lateral
-        if (!excluded(cx, cz, 10) && okCorners(cx, cz, w, d, yaw, G.WALK_OUT + 0.8) && !G.inCrossing(track, cx, cz, w / 2 + 2))
+        if (!excluded(cx, cz, 10) && okCorners(cx, cz, w, d, yaw, G.WALK_OUT + 0.8) && !G.inCrossing(track, cx, cz, w / 2 + 2) && !(way && G.freewayAt(track, s + w / 2, sg) === 'yard'))
           blds.push({ x: cx, z: cz, w, d, h, yaw, row: true, sg, s: s + w / 2 });
         s += w + 1 + R() * 3;
       }
@@ -200,7 +202,7 @@
           const lx = gx + (k & 1) * 23 + 11.5, lz = gz + (k >> 1) * 23 + 11.5;
           const w = 13 + R() * 8, d = 13 + R() * 8;
           const dist = track.distToRoad(lx, lz, margin + 30);
-          if (dist < 52 + Math.max(w, d) * 0.6 || dist > margin) continue;
+          if (dist < (way ? 68 : 52) + Math.max(w, d) * 0.6 || dist > margin) continue;
           if (excluded(lx, lz, 15) || G.inCrossing(track, lx, lz, Math.max(w, d) * 0.75 + 2)) continue;
           const cd = Math.hypot(lx - 0, lz - 30);
           let h = 12 + R() * 30 + 110 * Math.exp(-((cd / 420) ** 2)) * R();
@@ -231,6 +233,7 @@
       const D = STYLE_DIMS[b.style], pal = STYLE_WALLS[b.style];
       b.fh = G.lerp(D[0], D[1], R()); b.bay = G.lerp(D[2], D[3], R()); b.seed = R();
       b.col = new T.Color(pal[(R() * pal.length) | 0]).multiplyScalar(0.88 + R() * 0.24);
+      if (way) { const g = b.col.r * 0.3 + b.col.g * 0.6 + b.col.b * 0.1; b.col.lerp(col.setRGB(g * 1.05, g, g * 0.94), b.style === 1 ? 0.62 : 0.3).multiplyScalar(b.style === 1 ? 1.35 : 1); } // the low sun is red enough
       b.topK = 1;
       if (!(b.h > (b.row ? 55 : 40) && R() < 0.65)) { parts.push({ b, k: 1, h: b.h, style: b.style }); continue; }
       const hp = (b.podiumH = b.row ? 24 + R() * 6 : 10 + R() * 10);
@@ -245,7 +248,7 @@
     const bGeo = new T.BoxGeometry(1, 1, 1); bGeo.translate(0, 0.5, 0);
     const fGeo = bGeo.clone(); // facade boxes carry a per-instance style attribute
     const aStyle = new Float32Array(parts.length * 4);
-    const bMesh = new T.InstancedMesh(fGeo, (city.bMat = street ? G.cityFacade(tod, street) : makeBuildingMaterial(tod, Q.level >= 3)), parts.length); bMesh.userData.strip = true;
+    const bMesh = new T.InstancedMesh(fGeo, (city.bMat = real1 ? G.cityFacade(tod, real1) : makeBuildingMaterial(tod, Q.level >= 3)), parts.length); bMesh.userData.strip = true;
     parts.forEach((pt, i) => {
       const b = pt.b, own = pt.style === b.style, D = STYLE_DIMS[pt.style];
       qq.setFromAxisAngle(up, b.yaw); ps.set(b.x, 0, b.z); sc.set(b.w * pt.k, pt.h, b.d * pt.k);
@@ -261,7 +264,7 @@
 
     // cornices / parapet caps on masonry tops and podiums
     const corn = parts.filter((pt) => pt.style === 1 || pt.style === 2 || pt.podium);
-    const cMesh = new T.InstancedMesh(street ? G.corniceGeo() : bGeo, street ? lit(G.pbrConcrete(street, { world: true, tint: 0xffffff })) : new T.MeshStandardMaterial({ color: 0xffffff, roughness: 0.85 }), corn.length); cMesh.userData.strip = true;
+    const cMesh = new T.InstancedMesh(real1 ? G.corniceGeo() : bGeo, real1 ? lit(G.pbrConcrete(real1, { world: true, tint: 0xffffff })) : new T.MeshStandardMaterial({ color: 0xffffff, roughness: 0.85 }), corn.length); cMesh.userData.strip = true;
     corn.forEach((pt, i) => {
       const b = pt.b, o = pt.style === 1 ? 0.8 : 0.5;
       qq.setFromAxisAngle(up, b.yaw); ps.set(b.x, pt.h - 0.65, b.z); sc.set(b.w * pt.k + o, 0.65, b.d * pt.k + o);
@@ -358,7 +361,7 @@
       const c = G.pick(neonCols); sMesh.setColorAt(i, col.setRGB(c[0], c[1], c[2]));
     });
     sMesh.frustumCulled = false;
-    if (street) { G.streetNeon(game, blds); G.streetProps(game, street, blds); } else scene.add(sMesh);
+    if (street) { G.streetNeon(game, blds); G.streetProps(game, street, blds); } else if (way) { city.way = G.buildFreeway(game, way); for (const m of [rMesh, tMesh, mMesh, cMesh, beacons]) { m.castShadow = false; m.layers.set(2); } aMesh.castShadow = false; } else scene.add(sMesh);
     } // !wild
 
     // ---------- street lights ----------
@@ -367,7 +370,7 @@
     const poleGeo = new T.CylinderGeometry(0.12, 0.18, 9, 6); poleGeo.translate(0, 4.5, 0);
     const armGeo = new T.BoxGeometry(0.15, 0.15, 3.2);
     const headGeo = new T.BoxGeometry(0.5, 0.14, 1.1);
-    const poleMat = lit(new T.MeshStandardMaterial({ color: 0x2b2e33, roughness: 0.5, metalness: street ? 0.3 : 0.7 }));
+    const poleMat = lit(new T.MeshStandardMaterial({ color: 0x2b2e33, roughness: 0.5, metalness: real1 ? 0.3 : 0.7 }));
     const pole = new T.InstancedMesh(poleGeo, poleMat, lamps.length);
     const arm = new T.InstancedMesh(armGeo, poleMat, lamps.length);
     const headMat = new T.MeshBasicMaterial({ color: new T.Color(2.0, 1.85, 1.6), toneMapped: false });
@@ -404,8 +407,9 @@
       if (cones) { m4.compose(ps.set(hx, y + 8.8, hz), qq, sc.set(1, 1, 1)); cones.setMatrixAt(i, m4); }
       m4.compose(ps.set(hx, y + 0.025, hz), qq, sc.set(17, 1, 17)); pools.setMatrixAt(i, m4);
     });
+    if (way) { G.streetLamps(track, heads); headMat.color.setRGB(5, 3.9, 2.6); }
     if (street) { G.streetLamps(track, heads); headMat.color.setRGB(5, 3.9, 2.6); head.userData.strip = pole.userData.strip = true; city.bake = () => G.streetBake(game); }
-    for (const m of street ? [pole, arm, head] : [pole, arm, head, pools]) { m.frustumCulled = false; scene.add(m); } // the realistic street works out its own pools of light
+    for (const m of real1 ? [pole, arm, head] : [pole, arm, head, pools]) { m.frustumCulled = false; scene.add(m); } // the realistic street works out its own pools of light
     pole.castShadow = Q.shadows;
     if (cones) scene.add(cones);
 
@@ -454,7 +458,7 @@
         g.setIndex(idx);
         return g;
       };
-      const real = street && [G.cardTree('oak', 5, Q.level >= 4 ? 84 : 48), G.cardTree('oak', 12, Q.level >= 4 ? 72 : 40)]; if (real) for (const t of real) for (const g of [t.fol, t.trunk]) g.scale(0.66, 0.86, 0.66);
+      const real = real1 && [G.cardTree('oak', 5, Q.level >= 4 ? 84 : 48), G.cardTree('oak', 12, Q.level >= 4 ? 72 : 40)]; if (real) for (const t of real) for (const g of [t.fol, t.trunk]) g.scale(0.66, 0.86, 0.66);
       const crowns = real ? real.map((t) => t.fol) : [crownGeo(31, 2.4, 2.0, 5.5, 60), crownGeo(47, 1.75, 2.7, 6.0, 52)]; // broad plane tree, oval linden
       const tParts = [new T.CylinderGeometry(0.11, 0.2, 4.6, 7).translate(0, 2.3, 0)];
       for (let k = 0; k < 4; k++) {
@@ -465,7 +469,7 @@
       const trunkGeo = real ? real[0].trunk : ADDONS.mergeGeometries(tParts);
       const grateGeo = new T.BoxGeometry(1.5, 0.03, 1.5).translate(0, 0.175, 0);
       treeTime = { value: 0 };
-      const leafMat = real ? G.pbrLeaves(street, 'leaves') : new T.MeshStandardMaterial({ map: leafTex, alphaTest: 0.42, side: T.DoubleSide, vertexColors: true, roughness: 0.82 }), leafWas = leafMat.onBeforeCompile;
+      const leafMat = real ? G.pbrLeaves(real1, 'leaves') : new T.MeshStandardMaterial({ map: leafTex, alphaTest: 0.42, side: T.DoubleSide, vertexColors: true, roughness: 0.82 }), leafWas = leafMat.onBeforeCompile;
       leafMat.onBeforeCompile = (sh) => {
         if (real) leafWas(sh);
         // gentle wind sway, more at the top of the crown, out of phase per tree
@@ -506,7 +510,7 @@
         m4.compose(ps.set(x, 0, z), qq, sc.set(1, 1, 1)); grate.setMatrixAt(i, m4);
         info.push({ i, j, L, x, z, yaw, k, sy, alive: true, fall: 0, gone: 0, ax: 1, az: 0 });
       });
-      for (const m of [trunk, grate, ...leaves]) { m.frustumCulled = false; if (street) m.userData.strip = true; scene.add(m); }
+      grate.visible = !way; if (way) trunk.layers.set(2); for (const m of [trunk, grate, ...leaves]) { m.frustumCulled = false; if (street) m.userData.strip = true; scene.add(m); }
       for (const m of [trunk, ...leaves]) m.castShadow = Q.shadows;
       for (const m of [trunk, ...leaves]) m.instanceMatrix.setUsage(T.DynamicDrawUsage);
 
@@ -598,17 +602,18 @@
 
     // ---------- distant mountains silhouette ring (sunset reads better) ----------
     {
-      const mesas = !!G.surfaces(G.TRACK.theme, Q) && G.TRACK.theme === 'canyon', lake = !!G.surfaces(G.TRACK.theme, Q) && G.TRACK.theme === 'atitlan', peaks = !!G.surfaces(G.TRACK.theme, Q) && (G.TRACK.theme === 'alps' || G.TRACK.theme === 'fjord'), segs = mesas || peaks ? 480 : 96, pos = [], idx = [];
+      const mesas = !!G.surfaces(G.TRACK.theme, Q) && G.TRACK.theme === 'canyon', lake = !!G.surfaces(G.TRACK.theme, Q) && G.TRACK.theme === 'atitlan', peaks = !!G.surfaces(G.TRACK.theme, Q) && (G.TRACK.theme === 'alps' || G.TRACK.theme === 'fjord'), segs = mesas || peaks || way ? 480 : 96, pos = [], idx = [];
       for (let i = 0; i <= segs; i++) {
         const a = (i / segs) * Math.PI * 2, rr = 2200;
         let hgt = (60 + 90 * Math.abs(Math.sin(a * 3.0 + 1.0)) + 50 * Math.abs(Math.sin(a * 7.3)) + R() * 20) * (G.TRACK.theme === 'alps' || G.TRACK.theme === 'fjord' ? 2.6 : G.TRACK.theme === 'atitlan' ? 2.0 : G.TRACK.theme === 'isle' ? 0 : 1); // isle: open ocean to the horizon
+        if (way) hgt = 46 + 40 * Math.abs(Math.sin(a * 2.5 + 1)) + 34 * Math.abs(Math.sin(a * 6.7)) + 12 * Math.abs(Math.sin(a * 23 + 2)) + 5 * Math.sin(a * 61) + 2.5 * Math.sin(a * 143 + 1);
         if (mesas) { hgt = 26; for (const [f, o, h] of [[5, 0.4, 118], [9, 1.9, 82], [14, 4.1, 56]]) hgt = Math.max(hgt, h * Math.pow(G.clamp((Math.sin(a * f + o) + 0.35 * Math.sin(a * f * 3.7 + o)) * 3.2 - 0.5, 0, 1), 0.7) + 4 * Math.sin(a * 41 + o) + 3 * Math.sin(a * 97)); }
         if (peaks) { hgt = 110; for (const [f, o, h] of [[9, 0.4, 330], [14, 2.1, 270], [23, 4.4, 190]]) hgt = Math.max(hgt, h * (1 - Math.pow(Math.abs(Math.sin(a * f / 2 + o)), 0.8)) * (0.7 + 0.3 * Math.sin(a * 3 + o))); hgt += 16 * Math.abs(Math.sin(a * 61)) + 9 * Math.abs(Math.sin(a * 137 + 1)); } // sharp far-off summits
         pos.push(Math.cos(a) * rr, -10, Math.sin(a) * rr, Math.cos(a) * rr, hgt, Math.sin(a) * rr);
         if (i < segs) { const k = i * 2; idx.push(k, k + 2, k + 1, k + 1, k + 2, k + 3); }
       }
       const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(pos, 3)); g.setIndex(idx);
-      const mtn = new T.Mesh(g, new T.MeshBasicMaterial({ color: (city.mtnTint = (t, c) => mesas ? c.set(t.fog).lerp(new T.Color(0x9a6a56).multiplyScalar(t.stars ? 0.08 : 1), 0.5) : lake ? c.set(t.horizon).multiply(new T.Color(0.62, 0.76, 0.86)) : peaks ? c.set(t.horizon).lerp(new T.Color(t.fog), 0.45).multiply(new T.Color(0.8, 0.86, 1.0)) : c.set(t.horizon).multiplyScalar(0.25))(tod, new T.Color()), side: T.DoubleSide, fog: false }));
+      const mtn = new T.Mesh(g, new T.MeshBasicMaterial({ color: (city.mtnTint = (t, c) => mesas ? c.set(t.fog).lerp(new T.Color(0x9a6a56).multiplyScalar(t.stars ? 0.08 : 1), 0.5) : lake ? c.set(t.horizon).multiply(new T.Color(0.62, 0.76, 0.86)) : way ? c.set(t.horizon).lerp(new T.Color(t.fog), 0.72).multiplyScalar(t.stars ? 0.5 : 0.82) : peaks ? c.set(t.horizon).lerp(new T.Color(t.fog), 0.45).multiply(new T.Color(0.8, 0.86, 1.0)) : c.set(t.horizon).multiplyScalar(0.25))(tod, new T.Color()), side: T.DoubleSide, fog: false }));
       city.mtnMat = mtn.material;
       mtn.position.set((track.minX + track.maxX) / 2, 0, (track.minZ + track.maxZ) / 2);
       scene.add(mtn);
@@ -641,7 +646,7 @@
       makeEnv(t, G.rng(1234));
       if (city.bMat) city.bMat.userData.setTod(t);
       if (city.wild) city.wild.setTod(t, name);
-      if (street) { G.streetTod(t); city.bake(); }
+      if (real1) G.streetTod(t); if (street) city.bake(); if (way) city.way.setTod(t);
       city.poolMat.color.setRGB(1.0, 0.86, 0.68).multiplyScalar(t.lampPool);
       if (city.coneMat) city.coneMat.uniforms.uI.value = t.stars ? 0.06 : 0.02;
       city.mtnTint(t, city.mtnMat.color);
