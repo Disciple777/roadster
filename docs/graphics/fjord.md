@@ -40,8 +40,9 @@ GTX 970, 1920x1080. Milliseconds for a whole game frame (16.7 = 60 fps), before 
 | Tunnel mouth | 13.2 → 18.3 | 10.3 → 12.4 |
 | At the water | 14.6 → 22.8 | 11.4 → 14.5 |
 
-- These wait for the graphics card after every frame, so real play is faster. Played live on ultra: 54 to 56 fps now, 57 before; medium 55 to 57.
-  The screen was giving about 57 at most that day. No freezes on the way round.
+- These wait for the graphics card after every frame, so real play is faster. Played live on ultra: mostly 54 to 56 fps now, 56 to 57 before; medium 55 to 57.
+  Single spots dipped to 42 to 44 fps in some runs, a different spot each time, and once in the old version too, so probably not the new graphics.
+  The screen was giving about 57 at most that day. No freezes on the way round; only the first few frames after loading are slow (up to 0.6 s).
 - Canyon, Lake Atitlán, Alpine and the island were compared with the old version: they differ only where something moves.
 
 ## Borrowed textures
