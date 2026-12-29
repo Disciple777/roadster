@@ -41,18 +41,18 @@ GTX 970, 1920x1080. Milliseconds for a whole game frame (16.7 = 60 fps), before 
 
 | View | Ultra | Medium |
 | --- | --- | --- |
-| Start | 8.5 → 14.0 | 9.5 → 10.4 |
-| Lava tube mouth | 8.8 → 15.2 | 8.3 → 13.0 |
-| Volcano | 8.8 → 16.8 | 8.0 → 14.5 |
-| Lava channels | 8.7 → 16.7 | 7.8 → 11.2 |
+| Start | 12.3 → 18.2 | 8.8 → 11.1 |
+| Lava tube mouth | 12.8 → 18.8 | 9.1 → 13.5 |
+| Volcano | 12.3 → 20.6 | 9.3 → 17.1 |
+| Lava channels | 12.3 → 20.8 | 8.9 → 12.7 |
 
-- Heavier than before by 5 to 8 ms on ultra, so a slower device will feel it. "Optimize for speed" is there for that. Not tried on a real phone.
+- Heavier than before by 6 to 9 ms on ultra and 2 to 8 ms on medium. These wait for the graphics card after every frame, so real play is faster, but a slower device will feel it. "Optimize for speed" is there for that. Not tried on a real phone.
 - Played live on ultra: 55 to 60 fps now, 59 to 60 before. In the first seconds after the start it is lower: 43 to 51 now, 55 to 57 before.
-- The other seven tracks were compared with the old version: at most 0.56% of the picture differs (snow and traffic that move).
+- The other seven tracks were compared with the old version: at most 0.56% of the picture differed. After the last edits, Canyon, Lake Atitlán, Alpine and Fjord were checked again: the same, apart from a pickup that appears in a random lane.
 
 ## Borrowed textures
 
-Eight new files (3.3 MB at 2k, 1.1 MB at 1k). Grass, forest from the air, water, cloud, small plants, leaves and boulders come from Lake
+Eight new materials (3.3 MB at 2k, 1.1 MB at 1k). Grass, forest from the air, water, cloud, small plants, leaves and boulders come from Lake
 Atitlán, asphalt, concrete and wear from Alpine, boards from the Fjord (`BORROW` in `js/pbr.js`).
 
 ## Remake it
