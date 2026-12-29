@@ -7,7 +7,7 @@
   const G = window.G, T = window.THREE;
 
   // per track. ground: height of the desert floor; thick: per metre at that height; fall: metres up to a third of it
-  const AIR = { canyon: { ground: 0, thick: 0.0011, fall: 38, dust: 0xe2b48c }, atitlan: { ground: 0, thick: 0.00022, fall: 150, dust: 0xb4cde4 }, alps: { ground: 10, thick: 0.0002, fall: 130, dust: 0xc6d4ec } };
+  const AIR = { canyon: { ground: 0, thick: 0.0011, fall: 38, dust: 0xe2b48c }, atitlan: { ground: 0, thick: 0.00022, fall: 150, dust: 0xb4cde4 }, alps: { ground: 10, thick: 0.0002, fall: 130, dust: 0xc6d4ec }, fjord: { ground: 0, thick: 0.00034, fall: 110, dust: 0xbcc8d0 } };
   G.airFor = (theme, Q) => (Q.level >= 4 && AIR[theme]) || null;
 
   const VERT = 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }';

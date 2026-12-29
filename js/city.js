@@ -58,7 +58,7 @@
       uniforms: {
         uZen: { value: new T.Color(tod.zenith) }, uHor: { value: new T.Color(tod.horizon) },
         uGlow: { value: new T.Color(tod.glow) }, uSun: { value: new T.Vector3(...tod.sunDir).normalize() },
-        uReal: { value: G.surfaces(G.TRACK.theme, Q) ? 1 : 0 }, uStars: { value: tod.stars }, uTime: { value: 0 }, uNight: { value: tod.stars },
+        uReal: { value: G.surfaces(G.TRACK.theme, Q) ? (G.TRACK.theme === 'fjord' ? 2 : 1) : 0 }, uStars: { value: tod.stars }, uTime: { value: 0 }, uNight: { value: tod.stars },
       },
       vertexShader: `varying vec3 vDir; void main(){ vDir = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); gl_Position.z = gl_Position.w; }`,
       fragmentShader: `
@@ -79,7 +79,8 @@
             col = mix(col, col * vec3(0.86, 0.95, 1.06), smoothstep(0.1, 0.6, y));
             if (y > 0.0) {
               vec2 q = d.xz / (y + 0.16) * 1.15 + uTime * 0.0025;
-              float c = cf(q * vec2(0.8, 1.7) + cf(q * 1.3) * 1.4), t = smoothstep(0.5, 0.86, c) * smoothstep(0.0, 0.2, y);
+              float c = cf(q * vec2(0.8, 1.7) + cf(q * 1.3) * 1.4), t = smoothstep(uReal > 1.5 ? 0.18 : 0.5, uReal > 1.5 ? 0.8 : 0.86, c) * smoothstep(0.0, 0.2, y); // 2: rain clouds
+              if (uReal > 1.5) col = mix(col, uZen * 0.72, smoothstep(0.35, 0.75, cf(q * 0.9 + 3.0)) * smoothstep(0.02, 0.25, y) * 0.6);
               col = mix(col, (mix(uHor, vec3(1.0), 0.7)) * (0.92 + 0.35 * pow(sd, 6.0)), t * 0.72);
             }
             col += vec3(1.0, 0.93, 0.8) * (pow(sd, 24.0) * 0.22 + pow(sd, 350.0) * 0.8);
@@ -97,10 +98,10 @@
           gl_FragColor = vec4(col, 1.0);
         }`,
     });
-    const sky = new T.Mesh(new T.SphereGeometry(3000, 32, 16), skyMat); city.skyU = skyMat.uniforms;
+    const sky = new T.Mesh(new T.SphereGeometry(3000, 32, 16), skyMat); city.skyU = G.skyU = skyMat.uniforms;
     sky.frustumCulled = false; sky.renderOrder = -10;
     scene.add(sky);
-    const wild = !!G.TRACK.wild, fogK = (G.TRACK.fogK || 1) * (G.TRACK.theme === 'atitlan' && G.surfaces('atitlan', Q) ? 0.66 : G.TRACK.theme === 'alps' && G.surfaces('alps', Q) ? 0.8 : 1); // open country: see further
+    const wild = !!G.TRACK.wild, fogK = (G.TRACK.fogK || 1) * (G.TRACK.theme === 'atitlan' && G.surfaces('atitlan', Q) ? 0.66 : G.TRACK.theme === 'alps' && G.surfaces('alps', Q) ? 0.8 : G.TRACK.theme === 'fjord' && G.surfaces('fjord', Q) ? 0.55 : 1); // open country: see further
     scene.fog = new T.FogExp2(tod.fog, tod.fogDensity * fogK);
     scene.background = new T.Color(tod.fog);
 
@@ -590,7 +591,7 @@
 
     // ---------- distant mountains silhouette ring (sunset reads better) ----------
     {
-      const mesas = !!G.surfaces(G.TRACK.theme, Q) && G.TRACK.theme === 'canyon', lake = !!G.surfaces(G.TRACK.theme, Q) && G.TRACK.theme === 'atitlan', peaks = !!G.surfaces(G.TRACK.theme, Q) && G.TRACK.theme === 'alps', segs = mesas || peaks ? 480 : 96, pos = [], idx = [];
+      const mesas = !!G.surfaces(G.TRACK.theme, Q) && G.TRACK.theme === 'canyon', lake = !!G.surfaces(G.TRACK.theme, Q) && G.TRACK.theme === 'atitlan', peaks = !!G.surfaces(G.TRACK.theme, Q) && (G.TRACK.theme === 'alps' || G.TRACK.theme === 'fjord'), segs = mesas || peaks ? 480 : 96, pos = [], idx = [];
       for (let i = 0; i <= segs; i++) {
         const a = (i / segs) * Math.PI * 2, rr = 2200;
         let hgt = (60 + 90 * Math.abs(Math.sin(a * 3.0 + 1.0)) + 50 * Math.abs(Math.sin(a * 7.3)) + R() * 20) * (G.TRACK.theme === 'alps' || G.TRACK.theme === 'fjord' ? 2.6 : G.TRACK.theme === 'atitlan' ? 2.0 : G.TRACK.theme === 'isle' ? 0 : 1); // isle: open ocean to the horizon

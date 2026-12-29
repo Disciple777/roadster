@@ -3,8 +3,9 @@
 // Same workings and folders as canyon.mjs (which holds the shared parts). Then: python tools/materials/pack.py alps
 import { finish, perlin, ground, plant, run, MATERIALS as CANYON } from './canyon.mjs';
 import { rnd, stroke, sprig } from './draw.mjs';
+import { pathToFileURL } from 'node:url';
 
-const MATERIALS = {
+export const MATERIALS = {
   // grey alpine rock: tilted beds broken by upright joints, sharp ledges (the game lays snow on them), rust and lichen
   async cliff(g) {
     const p = await perlin(g), p2 = await perlin(g, 6, 3), n = await g.fbm(p, 7, { seed: 1, gain: 0.55 }), n2 = await g.fbm(p2, 6, { seed: 5 });
@@ -40,14 +41,14 @@ const MATERIALS = {
   // loose stones under the cliffs
   scree: (g) => ground(g, { ripples: 0, stones: 0.9, small: 0.95, colors: [[0.2, 78, 78, 80], [0.45, 104, 103, 103], [0.6, 122, 120, 118], [0.85, 146, 143, 138]], stone: [[0.3, 112, 112, 114], [0.5, 146, 145, 144], [0.7, 186, 184, 180]], dark: [[0.3, 68, 69, 73], [0.7, 112, 111, 112]] }),
   // spruce forest from the air: pointed crowns, white on top, dark between them
-  async forest(g) {
+  async forest(g, snow = true) {
     const p = await perlin(g), n = await g.fbm(p, 6, { sx: 2, seed: 1, gain: 0.6 }), gradient = await g.fbm(p, 4, { sx: 4, seed: 4 });
     const crown = async (k, s) => { const c = await g.cells(k, k, s, 0.95), w = (i) => g.node('warp', { intensity: 0.1 }, { input: i, gradient }); return [await w(await g.blend(await g.levels(c.f1, 0.0, 0.62, 1, 0), await g.levels(c.id, 0, 1, 0.5, 1), 'multiply')), await w(c.id)]; };
     const [ha, ia] = await crown(19, 2), [hb, ib] = await crown(34, 7), over = await g.levels(await g.blend(ha, hb, 'addSub', 0.5), 0.47, 0.53);
     let h = await g.blend(await g.levels(hb, 0, 1, 0, 0.8), ha, 'max'); const id = await g.blend(ib, ia, 'copy', 1, over), fine = await g.fbm(p, 4, { sx: 11, seed: 6, gain: 0.6 });
     h = await g.blend(h, fine, 'copy', 0.24);
     let c = await g.colors(await g.blend(await g.blend(id, n, 'copy', 0.4), h, 'copy', 0.5), [[0.12, 12, 20, 18], [0.35, 28, 44, 34], [0.55, 50, 68, 50], [0.8, 84, 100, 74]]);
-    c = await g.blend(c, await g.flat(226, 232, 240), 'copy', 0.85, await g.levels(await g.blend(h, fine, 'copy', 0.45), 0.5, 0.68)); // snow on the crowns
+    if (snow) c = await g.blend(c, await g.flat(226, 232, 240), 'copy', 0.85, await g.levels(await g.blend(h, fine, 'copy', 0.45), 0.5, 0.68)); // snow on the crowns
     await finish(g, { height: h, color: c, rough: await g.flat(240, 240, 240), bump: 6, cavity: 1.6, blur: 14 });
   },
   asphalt: CANYON.asphalt,
@@ -93,15 +94,15 @@ const MATERIALS = {
   tuft: (g) => plant(g, { blades: 46, spread: 1.0, foot: 0.24, thick: 0.011, tall: 0.92, leaves: false, colors: [[0, 84, 66, 44], [0.45, 158, 132, 88], [0.8, 204, 184, 142], [1, 236, 232, 226]] }),
   twigs: (g) => plant(g, { blades: 60, spread: 1.15, foot: 0.12, thick: 0.0105, tall: 0.95, leaves: false, colors: [[0, 44, 32, 28], [0.4, 86, 66, 56], [0.7, 136, 122, 116], [1, 226, 230, 236]] }),
   // a spruce branch from above: a stem with side twigs, needles along them, clumps of snow lying on it
-  bough: (g) => {
+  bough: (g, snow = true) => {
     const twigs = [[0.5, 0.97, -Math.PI / 2, 0.92]]; for (let k = 0; k < 9; k++) for (const s of [-1, 1]) { const t = 0.08 + k * 0.095; twigs.push([0.5, 0.97 - 0.92 * t, -Math.PI / 2 + s * (0.92 - 0.02 * k), 0.47 * Math.pow(1 - t, 0.6) * (0.86 + 0.2 * rnd(k, s + 3))]); }
     const list = []; // [x, y, angle, length, width, tone]
     twigs.forEach(([x, y, a, l], n) => { list.push([x, y, a, l, 0.006, 0.05]); const c = Math.round(l * (n ? 21 : 20)); for (let i = 0; i < c; i++) for (const s of [-1, 1]) { const t = (i + 0.4 + 0.4 * rnd(i, n)) / c; list.push([x + Math.cos(a) * l * t, y + Math.sin(a) * l * t, a + s * (0.62 + 0.3 * rnd(i, n + 9)), 0.075 + 0.035 * rnd(i, n + 5), 0.0105, 0.1 + 0.5 * rnd(i, n + 7)]); } });
-    return sprig(g, list.length, 36, (f, i, put) => { const [x, y, a, l, w, tone] = list[i]; stroke(f, f.x, f.y, x, y, a, l, w, (m, u) => put(m, f.add(tone, f.mul(0.3, u)))); }, [[0, 24, 32, 24], [0.4, 44, 66, 46], [0.9, 96, 120, 84]], async (c, a) => {
+    return sprig(g, list.length, 36, (f, i, put) => { const [x, y, a, l, w, tone] = list[i]; stroke(f, f.x, f.y, x, y, a, l, w, (m, u) => put(m, f.add(tone, f.mul(0.3, u)))); }, [[0, 24, 32, 24], [0.4, 44, 66, 46], [0.9, 96, 120, 84]], snow && (async (c, a) => {
       const p = await perlin(g), n = await g.fbm(p, 5, { sx: 2, seed: 3, gain: 0.6 }), wide = await g.node('blur', { intensity: 9 }, { input: a }); // snow lies in clumps where the needles are thickest
       const lie = await g.levels(await g.blend(await g.levels(wide, 0.25, 0.85), await g.levels(n, 0.3, 0.7), 'multiply'), 0.13, 0.26);
       return [await g.blend(c, await g.colors(n, [[0.3, 206, 216, 230], [0.6, 244, 247, 251]]), 'copy', 1, lie), await g.blend(a, lie, 'max')];
-    });
+    }));
   },
 };
-run('alps', MATERIALS, ['tuft', 'twigs', 'bough']);
+if (import.meta.url === pathToFileURL(process.argv[1]).href) run('alps', MATERIALS, ['tuft', 'twigs', 'bough']);

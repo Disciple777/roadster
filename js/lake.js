@@ -74,12 +74,12 @@
   });
 
   // what the lake needs to know of the land: its lit colour and its height, one texel per terrain point
-  G.landMap = function (H, nx, nz, cell, sun) {
+  G.landMap = function (H, nx, nz, cell, sun, { tints = [[0.085, 0.2, 0.17], [0.11, 0.165, 0.15], [0.04, 0.12, 0.13]], tops = [430, 580] } = {}) { // tints: red, green, blue of the ground, the rock and the tops
     const d = new Float32Array(nx * nz * 4), n = new T.Vector3(), at = (x, z) => H[G.clamp(z, 0, nz - 1) * nx + G.clamp(x, 0, nx - 1)], ss = (a, b, v) => { const t = G.clamp((v - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
     for (let z = 0; z < nz; z++) for (let x = 0; x < nx; x++) {
       n.set(at(x - 1, z) - at(x + 1, z), 2 * cell, at(x, z - 1) - at(x, z + 1)).normalize();
-      const h = at(x, z), lit = 0.42 + 1.0 * Math.max(0, n.dot(sun)), rock = 1 - ss(0.6, 0.78, n.y), ash = ss(430, 580, h), k = (z * nx + x) * 4;
-      [[0.085, 0.2, 0.17], [0.11, 0.165, 0.15], [0.04, 0.12, 0.13]].forEach(([g, r, a], c) => { d[k + c] = lit * G.lerp(G.lerp(g, r, rock * 0.7), a, ash); }); d[k + 3] = h;
+      const h = at(x, z), lit = 0.42 + 1.0 * Math.max(0, n.dot(sun)), rock = 1 - ss(0.6, 0.78, n.y), ash = ss(tops[0], tops[1], h), k = (z * nx + x) * 4;
+      tints.forEach(([g, r, a], c) => { d[k + c] = lit * G.lerp(G.lerp(g, r, rock * 0.7), a, ash); }); d[k + 3] = h;
     }
     const half = new Uint16Array(d.length); for (let k = 0; k < d.length; k++) half[k] = T.DataUtils.toHalfFloat(d[k]);
     const t = new T.DataTexture(half, nx, nz, T.RGBAFormat, T.HalfFloatType); t.minFilter = t.magFilter = T.LinearFilter; t.needsUpdate = true; return t;
@@ -87,7 +87,7 @@
 
   // the lake. Its colour comes from the depth under it; it mirrors the sky and, on high and ultra, the hills and volcanoes,
   // found by walking along the mirrored ray over the height map (no second drawing of the scene)
-  G.pbrLake = function (S, { map, rect, sky, time }) {
+  G.pbrLake = function (S, { map, rect, sky, time, shallow = 'vec3(0.075, 0.17, 0.13)', deep = 'vec3(0.006, 0.042, 0.072)' }) {
     const m = new T.MeshStandardMaterial({ color: 0xffffff, roughness: 0.16, metalness: 0, transparent: true, envMapIntensity: 0 });
     m.onBeforeCompile = (sh) => {
       Object.assign(sh.uniforms, { tLand: { value: map }, tV: { value: S.n('water') }, tW: { value: S.wear() }, uRect: { value: rect }, uT: time, uZen: sky.uZen, uHor: sky.uHor, uGlow: sky.uGlow, uSunD: sky.uSun });
@@ -101,7 +101,7 @@
           vec2 n = (a - 0.5) * 0.55 + (b.yx - 0.5) * 0.4 + (c - 0.5) * 0.5 * smoothstep(90.0, 12.0, away);
           float calm = smoothstep(0.35, 0.65, w.g); // smooth lanes between the ruffled water
           lakeN = normalize(vec3(n.x, 1.0, n.y) * vec3(mix(0.5, 0.2, calm) * mix(1.0, 0.3, smoothstep(60.0, 700.0, away)), 1.0, mix(0.5, 0.2, calm) * mix(1.0, 0.3, smoothstep(60.0, 700.0, away))));
-          vec3 body = mix(vec3(0.075, 0.17, 0.13), vec3(0.006, 0.042, 0.072), 1.0 - exp(-depth * 0.22));
+          vec3 body = mix(${shallow}, ${deep}, 1.0 - exp(-depth * 0.22));
           float lap = sin(depth * 9.0 - uT * 1.1 + v.g * 7.0) * 0.5 + 0.5;
           lakeFoam = smoothstep(0.55, 0.05, depth + (v.r + w.g) * 0.12) * smoothstep(0.35, 0.8, lap * 0.6 + v.g * 0.55);
           diffuseColor = vec4(mix(body, vec3(0.75, 0.8, 0.8), lakeFoam * 0.7), mix(0.12, 0.97, 1.0 - exp(-depth * 0.75)) );
@@ -123,7 +123,7 @@
           diffuseColor.rgb *= 1.0 - f; diffuseColor.a = mix(diffuseColor.a, 1.0, f); totalEmissiveRadiance += s * f * (1.0 - lakeFoam * 0.7);
         }`);
     };
-    m.customProgramCacheKey = () => 'lake' + S.far; return m;
+    m.customProgramCacheKey = () => 'lake' + S.far + shallow; return m;
   };
 
   // ---- trees made of cards: a trunk with branches, and leafy or needled sprigs round a crown

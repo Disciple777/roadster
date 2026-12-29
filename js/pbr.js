@@ -18,11 +18,21 @@
       cliff: 0x848487, snow: 0xe6ebf1, scree: 0x77767a, forest: 0x33443a, slush: 0xd6d9dd, asphalt: 0x444341, concrete: 0x949494, stone: 0x958f85, wood: 0x6a452d, wear: 0x008080,
       lava1: 0x848487, lava2: 0x848487, lava3: 0x848487, tuft: 0x9a8258, twigs: 0x5c4840, bough: 0x3c5440,
     },
+    fjord: { // see js/fjord.js
+      cliff: 0x787673, heath: 0x494724, forest: 0x212c21, boards: 0xc7c4c1, slate: 0x525456, bough: 0x3c5440, heather: 0x6a5a44, falls: 0xd6e0e6,
+      grass: 0x394418, shore: 0x56524d, water: 0x1d4650, cloud: 0xf0f0f0, tuft: 0x5c7030, bush: 0x30481e, leaves: 0x3e5622,
+      snow: 0xe6ebf1, asphalt: 0x444341, concrete: 0x949494, stone: 0x958f85, wood: 0x6a452d, wear: 0x008080, lava1: 0x848487, lava2: 0x848487, lava3: 0x848487,
+    },
   };
+  // pictures a track takes from another one's folder instead of having its own copy
+  const from = (track, names) => Object.fromEntries(names.split(',').map((n) => [n, track]));
+  const BORROW = { fjord: Object.assign(from('atitlan', 'grass,shore,water,cloud,tuft,bush,leaves'), from('alps', 'snow,asphalt,concrete,stone,wood,wear,lava1,lava2,lava3')) };
   // see-through plants (one picture with an alpha), and the loose dirt that lies on roads and walls: [material, how much of it]
-  const CARDS = 'tuft,sage,bush,agave,maize,bougain,leaves,needles,cloud,twigs,bough'.split(','), DIRT = { canyon: ['sand', 1], atitlan: ['earth', 0.42], alps: ['slush', 0.6] };
+  const CARDS = 'tuft,sage,bush,agave,maize,bougain,leaves,needles,cloud,twigs,bough,heather,falls'.split(','), DIRT = { canyon: ['sand', 1], atitlan: ['earth', 0.42], alps: ['slush', 0.6], fjord: ['heath', 0.4] };
   // where it snows: snow on whatever faces the sky, except in tunnels (their surfaces are darkened by vertex colour)
   const SNOWY = { alps: true };
+  // where it rains: puddles on the road that mirror the sky, moss on top of the rocks
+  const RAINY = { fjord: true };
   const V = 1; // raise when the files change
   const waiting = [];
   G.texturesReady = () => Promise.all(waiting);
@@ -47,7 +57,7 @@
     return made[theme + Q.level] || (made[theme + Q.level] = build(theme, set, Q));
   };
   function build(theme, set, Q) {
-    const dir = `textures/${theme}/`, size = Q.level >= 4 ? '2k/' : '1k/', cache = {};
+    const lent = BORROW[theme] || {}, dir = (name) => `textures/${lent[name] || theme}/`, size = Q.level >= 4 ? '2k/' : '1k/', cache = {};
     const tex = (file, rgb, srgb) => {
       if (cache[file]) return cache[file];
       const px = document.createElement('canvas'); px.width = px.height = 1; const x = px.getContext('2d'); x.fillStyle = rgb; x.fillRect(0, 0, 1, 1);
@@ -56,7 +66,7 @@
       waiting.push(new Promise((done) => {
         const im = new Image(); im.onerror = () => { console.warn('missing texture ' + file); done(); };
         im.onload = () => { t.dispose(); t.image = im; t.needsUpdate = true; done(); };
-        im.src = dir + size + file + '?v=' + V;
+        im.src = dir(file.replace(/(_[cn])?\.webp$/, '')) + size + file + '?v=' + V;
       }));
       return t;
     };
@@ -66,9 +76,9 @@
       detail: Q.level >= 3, far: Q.level >= 4, // bump and shine; a second, larger layer that hides the repeats
       c: (name) => tex(name + (CARDS.includes(name) ? '' : '_c') + '.webp', hex(name), true),
       n: (name) => tex(name + '_n.webp', '#8080e6', false),
-      dirt: DIRT[theme][0], dirty: DIRT[theme][1], snowy: !!SNOWY[theme],
+      dirt: DIRT[theme][0], dirty: DIRT[theme][1], snowy: !!SNOWY[theme], rainy: !!RAINY[theme],
       wear: () => tex('wear.webp', hex('wear'), false),
-      prop: (name) => { const p = new ADDONS.GLTFLoader().loadAsync(dir + name + '.glb?v=' + V).then((g) => { let geo; g.scene.traverse((o) => { if (o.isMesh) geo = o.geometry; }); const uv = geo.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setY(i, 1 - uv.getY(i)); return geo; }); waiting.push(p.catch(() => {})); return p; },
+      prop: (name) => { const p = new ADDONS.GLTFLoader().loadAsync(dir(name) + name + '.glb?v=' + V).then((g) => { let geo; g.scene.traverse((o) => { if (o.isMesh) geo = o.geometry; }); const uv = geo.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setY(i, 1 - uv.getY(i)); return geo; }); waiting.push(p.catch(() => {})); return p; },
     };
   }
 
@@ -156,7 +166,7 @@
 
   // a road through the desert: worn asphalt, sealed cracks, chipped paint, sand blown in from the edges
   // mask: R white paint, G tyre tracks, B yellow paint. The strip is wide metres across; its uv runs 0..1 across and one tile every len metres
-  G.pbrRoad = (S, mask, wide, len) => inject(new T.MeshStandardMaterial({ roughness: 1, metalness: 0, vertexColors: true }), S, {
+  const road = (S, mask, wide, len) => inject(new T.MeshStandardMaterial({ roughness: 1, metalness: 0, vertexColors: true }), S, {
     su: wide, sv: len,
     uniforms: { tA: S.c('asphalt'), tAN: S.n('asphalt'), tS: S.c(S.dirt), tSN: S.n(S.dirt), tW: S.wear(), tM: mask }, values: { pDirty: S.dirty, pCrack: S.dirty < 1 ? 0.6 : 1 },
     surface: `
@@ -178,8 +188,22 @@
       #ifdef P_DETAIL
         vec3 n = pUnpack(texture2D(tAN, uv / 2.6)), sn = pUnpack(texture2D(tSN, uv / 4.0));
         pN = vec3(mix(n.xy * (1.0 - 0.5 * paint), sn.xy * 0.5, drift), 0.0); pRough = mix(mix(n.z, 0.62, paint), 1.0, dust);
-      #endif`,
+      #endif${S.rainy ? `
+      // damp all over, water standing in the worn tracks and the low spots
+      float open = smoothstep(0.6, 0.97, vColor.r), pool = smoothstep(0.54, 0.62, pNoise(uv / vec2(2.6, 11.0)) * 0.5 + pNoise(uv / vec2(0.9, 2.6) + 4.0) * 0.17 + w2.g * 0.3 + m.g * 0.1 - lum * 0.05) * open * (1.0 - drift);
+      col *= mix(1.0, 0.95, open) * (1.0 - 0.4 * pool); pN *= 1.0 - 0.9 * pool; pRough = mix(mix(pRough, 0.55, 0.5 * open), 0.12, pool);
+      pWater = max(pool, 0.3 * open * (1.0 - drift));` : ''}`,
   });
+  // rainy tracks: the road mirrors the sky, not the city lights that the cars' paint shows
+  G.pbrRoad = (S, ...a) => {
+    const m = road(S, ...a); if (!S.rainy) return m; const f = m.onBeforeCompile;
+    m.onBeforeCompile = (sh) => { f(sh); const k = G.skyU; Object.assign(sh.uniforms, { uZen: k.uZen, uHor: k.uHor, uGlow: k.uGlow });
+      sh.fragmentShader = 'uniform vec3 uZen, uHor, uGlow; float pWater = 0.0;\n' + sh.fragmentShader.replace('#include <lights_fragment_maps>', '').replace('#include <emissivemap_fragment>', `{
+        vec3 V = normalize(vViewPosition), N = normalize(normal), r = (vec4(reflect(-V, N), 0.0) * viewMatrix).xyz; r.y = abs(r.y) + 0.004;
+        float f = 0.02 + 0.98 * pow(1.0 - max(dot(N, V), 0.0), 5.0); vec3 s = mix(uHor, uZen, smoothstep(-0.02, 0.45, r.y)); s = mix(s, uGlow, exp(-r.y * 14.0) * 0.6);
+        totalEmissiveRadiance += s * min(f, 0.55) * pWater; }`); };
+    return m;
+  };
 
   // cast concrete with dust on it. su, sv: how many metres the strip's uv 0..1 covers. world: take it from the position instead
   G.pbrConcrete = (S, { su = 1, sv = 1, world = false, tint = 0xffffff, dust = 0.35, shade = true } = {}) => inject(new T.MeshStandardMaterial({ color: tint, roughness: 1, metalness: 0, side: T.DoubleSide, vertexColors: shade && !world }), S, {
@@ -207,12 +231,12 @@
 
   // a rock or cactus with its own TextureCraft textures
   G.pbrProp = (S, name) => inject(new T.MeshStandardMaterial({ roughness: 1, metalness: 0 }), S, {
-    uniforms: Object.assign({ tP: S.c(name), tPN: S.n(name) }, S.snowy ? { tNC: S.c('snow') } : {}),
+    uniforms: Object.assign({ tP: S.c(name), tPN: S.n(name) }, S.snowy ? { tNC: S.c('snow') } : S.rainy ? { tNC: S.c('heath') } : {}),
     surface: `col *= texture2D(tP, uv).rgb;
       #ifdef P_DETAIL
         vec3 n = pUnpack(texture2D(tPN, uv)); pN = vec3(n.xy * 1.2, 0.0); pRough = n.z;
       #endif
-      ${S.snowy ? 'float lie = smoothstep(0.42, 0.62, wn.y + (pNoise(wp.xz * 1.7 + wp.y) - 0.5) * 0.35); col = mix(col, texture2D(tNC, wp.xz / 4.0).rgb, lie); pN *= 1.0 - 0.75 * lie;' : ''}`,
+      ${S.snowy ? 'float lie = smoothstep(0.42, 0.62, wn.y + (pNoise(wp.xz * 1.7 + wp.y) - 0.5) * 0.35); col = mix(col, texture2D(tNC, wp.xz / 4.0).rgb, lie); pN *= 1.0 - 0.75 * lie;' : S.rainy ? 'float lie = smoothstep(0.62, 0.85, wn.y + (pNoise(wp.xz * 1.3 + wp.y) - 0.5) * 0.7); col = mix(col * vec3(0.86, 0.88, 0.9), texture2D(tNC, wp.xz / 3.0).rgb * 1.1, lie * 0.9);' : ''}`,
   });
 
   // a silty river: ripples running down it, darker where it is deep, the sky in it at a low angle

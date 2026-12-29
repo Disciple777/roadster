@@ -249,15 +249,15 @@
       g.setAttribute('position', new T.BufferAttribute(pos, 3));
       g.setIndex(new T.BufferAttribute(idx.subarray(0, q), 1));
       g.computeVertexNormals();
-      const ground = new T.Mesh(g, (W.landMat = surf ? (atit ? G.pbrHighland(surf) : alps ? G.pbrAlpine(surf) : G.pbrLand(surf)) : landMaterial(theme)));
+      const ground = new T.Mesh(g, (W.landMat = surf ? (atit ? G.pbrHighland(surf) : alps ? G.pbrAlpine(surf) : fjord ? G.pbrFjord(surf) : G.pbrLand(surf)) : landMaterial(theme)));
       ground.receiveShadow = Q.shadows; ground.frustumCulled = false;
       scene.add(ground);
     }
-    if (atit && surf) {
-      const time = { value: 0 }, rect = new T.Vector4(x0 - cell / 2, z0 - cell / 2, nx * cell, nz * cell);
-      const lake = new T.Mesh(new T.PlaneGeometry(20000, 20000), G.pbrLake(surf, { map: G.landMap(H, nx, nz, cell, city.sunDir), rect, sky: city.skyU, time }));
+    if ((atit || fjord) && surf) {
+      const time = { value: 0 }, look = fjord ? { shallow: 'vec3(0.05, 0.105, 0.085)', deep: 'vec3(0.008, 0.03, 0.038)' } : {}, land = fjord ? { tints: [[0.075, 0.15, 0.62], [0.085, 0.15, 0.66], [0.035, 0.145, 0.7]], tops: [250, 340] } : {}, rect = new T.Vector4(x0 - cell / 2, z0 - cell / 2, nx * cell, nz * cell);
+      const lake = new T.Mesh(new T.PlaneGeometry(20000, 20000), G.pbrLake(surf, { map: G.landMap(H, nx, nz, cell, city.sunDir, land), rect, sky: city.skyU, time, ...look }));
       lake.rotation.x = -Math.PI / 2; lake.position.set((tr.minX + tr.maxX) / 2, -1.6, (tr.minZ + tr.maxZ) / 2); lake.renderOrder = 1; scene.add(lake);
-      anim.push((dt) => { time.value += dt; });
+      anim.push((dt) => { time.value += dt; }); W.waterTime = time;
     } else if (sea) {
       // the ocean: one big sheet, see-through enough that the turquoise shallows show
       const waveTex = G.canvasTexture(256, 256, (ctx, Wd, Ht) => {
@@ -696,12 +696,25 @@
         // a rock lip juts out of the mountain over the jump, and a river pours off its whole edge down to the fjord:
         // you fly under the lip and straight through the curtain
         const xa = -(WO + 14), xb = WO + 90, top = sp.y0 + 4, lw = xb - xa;
-        const lipMat = new T.MeshStandardMaterial({ color: 0x3b3e42, roughness: 0.92, flatShading: true });
+        const lipMat = surf ? rockMat : new T.MeshStandardMaterial({ color: 0x3b3e42, roughness: 0.92, flatShading: true });
         for (let k = 0; k < 9; k++) {
           const f = k / 8, x = xa + 6 + f * (lw - 12), kk = 7 + 5 * f + R() * 3;
-          const rk = new T.Mesh(new T.DodecahedronGeometry(1, 0), lipMat);
+          const rk = new T.Mesh(surf ? new T.IcosahedronGeometry(1, 12) : new T.DodecahedronGeometry(1, 0), lipMat);
           rk.position.set(x, top + kk * 0.35, (R() - 0.5) * 4); rk.scale.set(kk * 1.4, kk * 0.6, 9 + R() * 4); rk.rotation.set(R() * 0.4, R() * 3, R() * 0.4); g.add(rk);
+          if (surf) { rk.updateMatrix(); rk.geometry.applyMatrix4(rk.matrix); rk.position.set(0, 0, 0); rk.scale.set(1, 1, 1); rk.rotation.set(0, 0, 0); rk.geometry.computeVertexNormals(); G.roughen(rk, 2.2, k); }
         }
+        if (surf) for (let k = 0, u = xb - 4; k < 14; k++, u += 11) { // the lip grows out of the mountain
+          const kk = 9 + k * 1.6, rk = new T.Mesh(new T.IcosahedronGeometry(1, 12), rockMat); rk.geometry.scale(kk * 1.5, kk * 0.8, 13 + k * 1.5).rotateY(k * 1.3).translate(u, top + 2 + k * 0.9, (R() - 0.5) * 5); rk.geometry.computeVertexNormals(); G.roughen(rk, 2.4, k + 20); g.add(rk);
+          if (groundAt(u) > top + 12) break;
+        }
+        if (surf) { // three curtains, thrown outwards at the top, bulging and thinning
+          const hgt = top + 1.8;
+          for (const [dz, thick, speed, part] of [[0, 1, 1, 1], [2.6, 0.6, 0.88, 0.94], [-2, 0.55, 1.1, 0.97]]) {
+            const w = lw * part, pg = new T.PlaneGeometry(w, hgt, 48, 10), p = pg.attributes.position, uv = pg.attributes.uv;
+            for (let v = 0; v < p.count; v++) { const x = p.getX(v), dn = Math.max(0, hgt / 2 - p.getY(v)); p.setZ(v, dz + 1.3 * Math.sin(x * 0.21 + dz) + 0.7 * Math.sin(x * 0.53 + dz * 2) + 5.5 * Math.sqrt(dn / hgt)); uv.setXY(v, x / w + 0.5, dn); }
+            const sh = new T.Mesh(pg, G.pbrFalls(surf, { wide: w, time: W.waterTime, sky: city.skyU, thick, speed })); sh.position.set((xa + xb) / 2, top - hgt / 2, 0); sh.renderOrder = 2; g.add(sh);
+          }
+        } else {
         const streak = G.canvasTexture(128, 256, (ctx, Wd, Ht) => {
           const r = G.rng(43); ctx.clearRect(0, 0, Wd, Ht);
           for (let k = 0; k < 260; k++) {
@@ -720,9 +733,11 @@
           sheets.push([tx, sp0]);
         }
         anim.push((dt) => { for (const [tx, v] of sheets) tx.offset.y += dt * 1.1 * v; });
+        }
         // spray where it hits the water, and a veil of mist half way down
         const mist = new T.SpriteMaterial({ map: G.softSprite(), color: 0xe8f2f8, transparent: true, depthWrite: false, opacity: 0.55 });
-        for (let k = 0; k < 10; k++) {
+        if (surf) { mist.opacity = 0.34; const lit = () => { const h = city.skyU.uHor.value; mist.color.copy(h).multiplyScalar(1.35); }; anim.push(lit); }
+        for (let k = 0; k < (surf ? 22 : 10); k++) {
           const ms = new T.Sprite(mist); const sz = 30 + R() * 40;
           ms.position.set(xa + R() * lw, k < 7 ? 2 + R() * 10 : top * (0.3 + R() * 0.4), (R() - 0.5) * 16); ms.scale.set(sz, sz * 0.6, 1); g.add(ms);
         }
@@ -923,10 +938,12 @@
       for (let k = 0; k < want * 8 && all.length < want; k++) {
         let x, z; if (k % 3) { const p = tr.sample(r() * tr.length, {}), lat = (r() < 0.5 ? -1 : 1) * (WO + 7 + r() * r() * 330); x = p.x + p.rx * lat; z = p.z + p.rz * lat; } else { const c = all[Math.floor(r() * all.length)]; x = c[0] + (r() - 0.5) * 34; z = c[2] + (r() - 0.5) * 34; } // along the road, or next to another tree
         const y = hAt(x, z), d = distAt(x, z), big = vnoise(x / 95, z / 95);
-        if (d < WO + 6 || y < (alps ? -2 : 1.5) || y > (alps ? 270 : 480) || slopeAt(x, z) > 0.85 || (k % 3 && big < 0.42) || !clear(x, z, 9) || !notChasm(x, z)) continue;
+        if (d < WO + 6 || y < (alps ? -2 : 1.5) || y > (alps ? 270 : fjord ? 215 : 480) || slopeAt(x, z) > 0.85 || (k % 3 && big < 0.42) || !clear(x, z, 9) || !notChasm(x, z)) continue;
         all.push([x, y, z, r()]);
       }
-      if (alps) spruces(all, plant); else {
+      if (alps || fjord) { // the fjord: birches low down and among the spruces
+        const birch = fjord ? all.filter((c) => G.wrap(c[3] * 331, 1) < 0.5 - c[1] / 500) : [], set = new Set(birch); spruces(birch.length ? all.filter((c) => !set.has(c)) : all, plant); if (birch.length) birches(birch, plant);
+      } else {
       const bark = G.pbrWall(surf, { color: 0x54402f, roughness: 1 }, 0.9), kinds = hi ? [['pine', 3, 120], ['pine', 8, 104], ['oak', 5, 96], ['oak', 12, 84]] : [['pine', 3, 60], ['oak', 5, 54]], mats = { pine: G.pbrLeaves(surf, 'needles'), oak: G.pbrLeaves(surf, 'leaves') };
       kinds.forEach(([kind, seed, cards], n) => {
         const geo = G.cardTree(kind, seed, cards), far = G.cardTree(kind, seed, kind === 'pine' ? 30 : 24, 1.75);
@@ -954,6 +971,12 @@
       if (alps) { // what still stands above the snow
         plants('tuft', spots(Math.round(1500 * few), 1.4, 70, (x, z) => vnoise(x / 30, z / 30) > 0.52), 0.9, 0.55, 0.85, 0.3);
         plants('twigs', spots(Math.round(800 * few), 2, 120, (x, z) => vnoise(x / 45, z / 45) > 0.5), 1.0, 1.5, 1.7, 0.8);
+        return;
+      }
+      if (fjord) {
+        plants('tuft', spots(Math.round(6200 * few), 1.4, 60), 0.95, 0.58, 0.85, 0.5);
+        plants('heather', spots(Math.round(3600 * few), 1.6, 90, (x, z) => vnoise(x / 28, z / 28) > 0.5), 0.95, 0.6, 0.8, 0.4);
+        plants('bush', spots(Math.round(1300 * few), 3, 130, (x, z) => vnoise(x / 40, z / 40) > 0.45), 1.9, 1.5, 0.8, 0.5);
         return;
       }
       plants('tuft', spots(Math.round(7000 * few), 1.4, 60), 1.0, 0.62, 0.85, 0.5);
@@ -985,6 +1008,108 @@
         plant(geo.trunk, bark, list, put, 0, 0, { gone: 260, shadow: true });
       });
     }
+    // mountain birches: slim, white-barked, light green
+    function birches(all, plant) {
+      const hi = Q.level >= 4, mat = G.pbrLeaves(surf, 'leaves'), bark = G.pbrWall(surf, { color: 0xcac6bc, roughness: 1 }, 0.95);
+      (hi ? [[5, 84], [12, 72]] : [[5, 48]]).forEach(([seed, cards], n, kinds) => {
+        const geo = G.cardTree('oak', seed, cards), far = G.cardTree('oak', seed, 24, 1.75), list = all.filter((c) => Math.floor(G.wrap(c[3] * 7919, 1) * kinds.length) === n);
+        const put = (c, m) => { const h = G.wrap(c[3] * 541, 1), k = 0.42 + h * 0.5; m.compose(ps.set(c[0], c[1] - 0.3, c[2]), qq.setFromAxisAngle(up, h * 40), sc.set(k * 0.66, k * (1.15 + 0.4 * G.wrap(h * 13, 1)), k * 0.66)); };
+        mat.color.setRGB(1.35, 1.12, 1.2); plant(geo.fol, mat, list, put, 0.95, 0.5, { light: far.fol, shadow: true }); plant(geo.trunk, bark, list, put, 0, 0, { light: far.trunk, gone: 380, shadow: true });
+      });
+    }
+
+    // the fjord's houses: painted boards (falu red, ochre, white) on a stone footing, white trim, slate or grass on the roof.
+    // Boathouses stand on posts at the water with a jetty, and fishing boats lie at their moorings
+    function rorbuer(ch) {
+      const red = [], pale = [], ochre = [], stone = [], trim = [], glow = [], dark = [], slate = [], grass = [], posts = [], gR = [], gP = [], gO = [], q2 = new T.Quaternion(), ax = new T.Vector3(0, 0, 1), o = new T.Vector3();
+      const put = ([c, x, y, z, w, h, d, roll = 0], m) => m.compose(o.set(x, y, z).applyAxisAngle(up, c[4]).add(ps.set(c[0], c[1], c[2])), qq.setFromAxisAngle(up, c[4]).multiply(q2.setFromAxisAngle(ax, roll)), sc.set(w, h, d));
+      const house = (c, { w, d, h1, tilt, shore }) => {
+        const pick = G.wrap(c[3] * 97, 1), [walls, ends] = shore || pick < 0.62 ? [red, gR] : pick < 0.82 ? [ochre, gO] : [pale, gP], rise = (w / 2) * Math.tan(tilt), over = 0.55, half = (w / 2 + over) / Math.cos(tilt), turf = !shore && G.wrap(c[3] * 733, 1) < 0.3;
+        if (shore) for (const x of [-1, 0, 1]) for (const z of [-1, -0.33, 0.33, 1]) posts.push([c, x * w * 0.46, -2.6, z * d * 0.48, 0.28, 5.2, 0.28]); else stone.push([c, 0, -0.35, 0, w + 0.2, 1.5, d + 0.2]);
+        const y0 = shore ? 0 : 0.4; walls.push([c, 0, y0 + h1 / 2, 0, w, h1, d]); ends.push([c, 0, y0 + h1, 0, w, rise, d]);
+        const top = y0 + h1;
+        for (const s of [-1, 1]) {
+          const mx = s * (w / 2 + over) / 2, my = top + rise - Math.tan(tilt) * (w / 2 + over) / 2;
+          (turf ? grass : slate).push([c, mx, my + 0.12, 0, half, turf ? 0.3 : 0.12, d + 0.9, -s * tilt]);
+          for (const z of [-1, 1]) trim.push([c, mx, my + 0.02, z * (d / 2 + 0.47), half, 0.26, 0.07, -s * tilt]); // barge boards
+          for (const z of [-1, 1]) trim.push([c, s * w / 2, y0 + h1 / 2, z * d / 2, 0.2, h1, 0.2]);
+          const pane = (x, y, z, ww, hh, side) => { // a window on a gable end, or on a long side
+            const lit = G.wrap(c[3] * 53 + x * 1.7 + y * 3.1 + z * 0.9, 1) < 0.5, L = lit ? glow : dark;
+            if (side) { trim.push([c, x, y, z, 0.1, hh + 0.26, ww + 0.26]); L.push([c, x + s * 0.03, y, z, 0.1, hh, ww]); trim.push([c, x + s * 0.06, y, z, 0.08, hh, 0.07], [c, x + s * 0.06, y + hh * 0.12, z, 0.08, 0.06, ww]); }
+            else { trim.push([c, x, y, z, ww + 0.26, hh + 0.26, 0.1]); L.push([c, x, y, z + s * 0.03, ww, hh, 0.1]); trim.push([c, x, y, z + s * 0.06, 0.07, hh, 0.08], [c, x, y + hh * 0.12, z + s * 0.06, ww, 0.06, 0.08]); }
+          };
+          const ez = s * (d / 2 + 0.03);
+          if (shore) { dark.push([c, 0, y0 + 1.15, ez, w * 0.5, 2.3, 0.08]); trim.push([c, 0, y0 + 2.38, ez, w * 0.5 + 0.3, 0.16, 0.12]); pane(0, top + rise * 0.3, ez, 0.75, 0.75); }
+          else { for (const x of [-0.27, 0.27]) { pane(x * w, y0 + 1.5, ez, 0.95, 1.2); if (h1 > 3.6) pane(x * w, y0 + 3.7, ez, 0.95, 1.1); } pane(0, top + rise * 0.28, ez, 0.8, 0.8); }
+          const n = Math.max(2, Math.round(d / 3)); for (let k = 0; k < n; k++) { const z = ((k + 0.5) / n - 0.5) * d; if (!shore && s > 0 && k === (n >> 1)) { trim.push([c, w / 2 + 0.03, y0 + 1.05, z, 0.1, 2.3, 1.25]); dark.push([c, w / 2 + 0.06, y0 + 1.0, z, 0.1, 2.05, 0.95]); } else { pane(s * (w / 2 + 0.03), y0 + 1.5, z, 0.9, 1.15, true); } if (h1 > 3.6) pane(s * (w / 2 + 0.03), y0 + 3.7, z, 0.9, 1.05, true); }
+        }
+        if (!shore) stone.push([c, w * 0.12, top + rise + 0.1, d * 0.2, 0.75, 1.7, 0.75]);
+      };
+      for (const c of ch) house(c, { w: 6.2 + c[3] * 1.6, d: 8 + G.wrap(c[3] * 17, 1) * 4, h1: G.wrap(c[3] * 211, 1) < 0.4 ? 5 : 2.9, tilt: 0.72 });
+      // along the water: walk out from the road to where the sea is deep enough
+      const berths = [];
+      for (let k = 0; k < 40; k++) {
+        const p = tr.sample(G.wrap(-560 + k * 32, tr.length), {}); let lat = -(WO + 9); const at = (l) => hAt(p.x + p.rx * l, p.z + p.rz * l);
+        while (lat > -190 && at(lat) > -1.9) lat -= 1;
+        if (lat <= -190 || at(lat - 9) > -3) continue;
+        const x = p.x + p.rx * (lat - 1), z = p.z + p.rz * (lat - 1), h = G.wrap(k * 0.618 + 0.13, 1);
+        if (!notChasm(x, z) || distAt(x, z) < WO + 12 || ch.some((c) => Math.hypot(c[0] - x, c[2] - z) < 13)) continue;
+        if (k % 3 < 2) { const c = [x, -0.35, z, h, yawOf(p) + Math.PI / 2]; house(c, { w: 5.4 + h, d: 8.5, h1: 2.9, tilt: 0.75, shore: true });
+          for (let j = 0; j < 2; j++) posts.push([c, 3.9, -2.4, -3 + j * 6, 0.24, 5, 0.24]);
+          posts.push([c, 3.6, -0.1, 0, 1.9, 0.16, 11]); } // the jetty beside it
+        berths.push([p.x + p.rx * (lat - 15 - h * 12), p.z + p.rz * (lat - 15 - h * 12), yawOf(p) + (h - 0.5) * 2.4, h]);
+      }
+      const box = new T.BoxGeometry(1, 1, 1), F = (name, o2) => G.pbrFace(surf, name, o2), boards = [[red, gR, 0x9c2a1c], [ochre, gO, 0xc98a2c], [pale, gP, 0xf2efe6]];
+      const tri = new T.BufferGeometry().setFromPoints([[-0.5, 0, 0.5], [0.5, 0, 0.5], [0, 1, 0.5], [0.5, 0, -0.5], [-0.5, 0, -0.5], [0, 1, -0.5]].map((p) => new T.Vector3(...p))); tri.computeVertexNormals();
+      const add = (geo, mat, list, shade = true) => { if (list.length) { const m = instance(geo, mat, list, put); if (!shade) m.castShadow = false; return m; } };
+      for (const [w, e, tint] of boards) { const m = F('boards', { size: 2.1, tint }); add(box, m, w); add(tri, m, e); }
+      add(box, F('stone', { size: 3.4, moss: 0.6 }), stone); add(box, F('slate', { size: 2.6, moss: 0.5 }), slate); add(box, F('heath', { size: 3.2 }), grass); add(box, F('boards', { size: 1.4, tint: 0x6b5a48 }), posts);
+      add(box, new T.MeshStandardMaterial({ color: 0xe6e3da, roughness: 0.8 }), trim, false); add(box, new T.MeshStandardMaterial({ color: 0x12181d, roughness: 0.25 }), dark, false);
+      W.chaletWin = add(box, new T.MeshBasicMaterial({ color: new T.Color(1.5, 0.9, 0.4), toneMapped: false }), glow, false);
+      // the boats rock at their moorings
+      const wood = new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.62, side: T.DoubleSide }), fleet = [0xf0ece2, 0x2f6a8a, 0xa8301f].map((hull, n) => [G.fishingBoat(hull), berths.filter((b, k) => k % 3 === n)]).filter((f) => f[1].length);
+      const eu2 = new T.Euler(), sway = fleet.map(([geo, list]) => { const m = instance(geo, wood, list, (b, mm) => mm.makeTranslation(b[0], -1.6, b[1])); return [m, list]; });
+      anim.push((dt, t) => { for (const [m, list] of sway) { list.forEach((b, k) => { const f = b[3] * 9; m4.compose(ps.set(b[0], -1.62 + 0.09 * Math.sin(t * 1.1 + f), b[1]), qq.setFromEuler(eu2.set(0.025 * Math.sin(t * 0.9 + f), b[2] + 0.05 * Math.sin(t * 0.23 + f), 0.05 * Math.sin(t * 1.3 + f * 2))), sc.set(1, 1, 1)); m.setMatrixAt(k, m4); }); m.instanceMatrix.needsUpdate = true; } });
+    }
+
+    // waterfalls down the walls of the fjord: each one follows the steepest way down from high ground to the sea
+    function threads() {
+      const runs = [], r = G.rng(3177);
+      for (let k = 0; k < 2600 && runs.length < (Q.level >= 4 ? 13 : 8); k++) {
+        let x = tr.minX - 760 + r() * (tr.maxX - tr.minX + 1520), z = tr.minZ - 760 + r() * (tr.maxZ - tr.minZ + 1520), y = hAt(x, z); const y0 = y;
+        if (y < 170 || y > 330 || slopeAt(x, z) < 0.8 || runs.some((q) => Math.hypot(q[0][0] - x, q[0][2] - z) < 230)) continue;
+        const line = [[x, y, z]]; let ok = true, len = 0;
+        for (let i = 0; i < 160; i++) {
+          let gx = hAt(x + 7, z) - hAt(x - 7, z), gz = hAt(x, z + 7) - hAt(x, z - 7); const l = Math.hypot(gx, gz); if (l < 1.2) break;
+          x -= (gx / l) * 6; z -= (gz / l) * 6; const ny = Math.min(hAt(x, z), y); len += 6; y = ny; line.push([x, y, z]);
+          if (distAt(x, z) < WO + 45) { ok = false; break; } if (y < -1.7) break;
+        }
+        if (ok && y0 - y > 110 && (y0 - y) / len > 0.75) runs.push(line);
+      }
+      const mist = new T.SpriteMaterial({ map: G.softSprite(), color: 0xe8f2f8, transparent: true, depthWrite: false, opacity: 0.3 }); W.threads = runs.length;
+      runs.forEach((line, n) => {
+        const pos = [], uv = [], idx = [], top = 2.2 + 3 * G.wrap(n * 0.618, 1); let dn = 0;
+        line.forEach(([x, y, z], i) => {
+          const a = line[Math.max(0, i - 2)], b = line[Math.min(line.length - 1, i + 2)], dx = b[0] - a[0], dz = b[2] - a[2], l = Math.hypot(dx, dz) || 1; if (i) dn += Math.hypot(x - line[i - 1][0], y - line[i - 1][1], z - line[i - 1][2]);
+          const w = top * (1 + 1.5 * (i / line.length)) * (0.8 + 0.4 * vnoise(i * 0.35, n * 7)), out = 1.6; for (const s of [-1, 1]) { pos.push(x + (dx / l) * out - (dz / l) * w * s, y + out, z + (dz / l) * out + (dx / l) * w * s); uv.push(s * 0.5 + 0.5, dn); }
+          if (i) { const q = i * 2; idx.push(q - 2, q - 1, q, q - 1, q + 1, q); }
+        });
+        const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new T.Float32BufferAttribute(uv, 2)); g.setIndex(idx);
+        const m = new T.Mesh(g, G.pbrFalls(surf, { wide: top * 4, time: W.waterTime, sky: city.skyU, thick: 1.25, speed: 0.8 })); m.renderOrder = 2; scene.add(m);
+        const e = line[line.length - 1]; for (let j = 0; j < 2; j++) { const s = new T.Sprite(mist); s.position.set(e[0], e[1] + 4 + j * 5, e[2]); s.scale.set(34 + j * 14, 18 + j * 8, 1); scene.add(s); }
+      });
+      // low cloud hanging on the walls
+      const cm = new T.SpriteMaterial({ map: Object.assign(surf.c('cloud'), { wrapS: T.ClampToEdgeWrapping, wrapT: T.ClampToEdgeWrapping }), color: 0xffffff, transparent: true, depthWrite: false, opacity: 0.5, fog: true }), puffs = [];
+      for (let k = 0; k < 900 && puffs.length < (Q.level >= 4 ? 26 : 12); k++) {
+        const x = tr.minX - 700 + r() * (tr.maxX - tr.minX + 1400), z = tr.minZ - 700 + r() * (tr.maxZ - tr.minZ + 1400), h = hAt(x, z); if (h < 170 || h > 420 || distAt(x, z) < 190 || puffs.some((p) => Math.hypot(p[1] - x, p[3] - z) < 170)) continue;
+        const s = new T.Sprite(cm), w = 230 + r() * 230, cy = h * (0.62 + 0.25 * r()); let px = x, pz = z; // out of the slope, to float in front of it
+        for (let i = 0; i < 60 && hAt(px, pz) > cy - 25; i++) { const gx = hAt(px + 9, pz) - hAt(px - 9, pz), gz = hAt(px, pz + 9) - hAt(px, pz - 9), l = Math.hypot(gx, gz) || 1; px -= (gx / l) * 9; pz -= (gz / l) * 9; }
+        if (distAt(px, pz) < 150) continue;
+        s.scale.set(w, w * (0.2 + 0.12 * r()), 1); scene.add(s); puffs.push([s, px, cy, pz, r() * 6.3]);
+      }
+      anim.push((dt, t) => { const h = city.skyU.uHor.value; cm.color.copy(h).multiplyScalar(1.28); mist.color.copy(h).multiplyScalar(1.3); for (const [s, x, y, z, f] of puffs) s.position.set(x + 26 * Math.sin(t * 0.021 + f), y + 5 * Math.sin(t * 0.04 + f * 2), z + 26 * Math.cos(t * 0.017 + f)); });
+    }
+
     // Alpine's chalets: plastered ground floor, dark timber above, a wide roof under deep snow, shutters, balcony, chimney
     function chalets(ch) {
       const wood = [], plaster = [], glow = [], frame = [], snow = [], q2 = new T.Quaternion(), ax = new T.Vector3(0, 0, 1), o = new T.Vector3();
@@ -1377,7 +1502,7 @@
         if (distAt(x, z) < WO + 7 || slopeAt(x, z) > 0.2 || ((fjord || atit) && hAt(x, z) < 0.3) || !notChasm(x, z) || ch.some((c) => Math.hypot(c[0] - x, c[2] - z) < 16)) continue;
         ch.push([x, hAt(x, z), z, R(), yawOf(p)]);
       }
-      if (atit) pueblo(ch); else if (surf) chalets(ch); else {
+      if (atit) pueblo(ch); else if (surf && fjord) { rorbuer(ch); threads(); } else if (surf) chalets(ch); else {
         const walls = new T.BoxGeometry(1, 1, 1).translate(0, 0.5, 0);
         const roofG = new T.CylinderGeometry(0.62, 0.62, 1, 3, 1).rotateZ(Math.PI / 2).rotateX(Math.PI / 6 + Math.PI); roofG.scale(1, 0.62, 1.15);
         const sizes = ch.map((c) => [9 + c[3] * 6, 5 + c[3] * 3, 8 + c[3] * 4]);
