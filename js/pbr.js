@@ -27,11 +27,17 @@
   SETS.city = { // see js/street.js
     brick: 0xa99f99, ashlar: 0xc3bfb6, paving: 0x82817f, roof: 0x5c5b5b, asphalt: 0x444341, concrete: 0x949494, wear: 0x008080, leaves: 0x3e5622, bush: 0x30481e,
   };
+  SETS.isle = { // see js/isle.js
+    cliff: 0x504b47, aa: 0x302322, sand: 0xa99b80, thatch: 0x87724f, magma: 0x408080, frond: 0x4e7628, fern: 0x4a7a26, banana: 0x5e8a2e,
+    grass: 0x394418, canopy: 0x40542a, water: 0x1d4650, cloud: 0xf0f0f0, tuft: 0x5c7030, bush: 0x30481e, bougain: 0x8e1854, leaves: 0x3e5622, boards: 0xc7c4c1,
+    asphalt: 0x444341, concrete: 0x949494, wear: 0x008080, lava1: 0x857963, lava2: 0x857963, lava3: 0x857963,
+  };
   // pictures a track takes from another one's folder instead of having its own copy
   const from = (track, names) => Object.fromEntries(names.split(',').map((n) => [n, track]));
-  const BORROW = { fjord: Object.assign(from('atitlan', 'grass,shore,water,cloud,tuft,bush,leaves'), from('alps', 'snow,asphalt,concrete,stone,wood,wear,lava1,lava2,lava3')), city: Object.assign(from('atitlan', 'leaves,bush'), from('alps', 'asphalt,concrete,wear')) };
+  const BORROW = { fjord: Object.assign(from('atitlan', 'grass,shore,water,cloud,tuft,bush,leaves'), from('alps', 'snow,asphalt,concrete,stone,wood,wear,lava1,lava2,lava3')), city: Object.assign(from('atitlan', 'leaves,bush'), from('alps', 'asphalt,concrete,wear')),
+    isle: Object.assign(from('atitlan', 'grass,canopy,water,cloud,tuft,bush,bougain,leaves,lava1,lava2,lava3'), from('alps', 'asphalt,concrete,wear'), from('fjord', 'boards')) };
   // see-through plants (one picture with an alpha), and the loose dirt that lies on roads and walls: [material, how much of it]
-  const CARDS = 'tuft,sage,bush,agave,maize,bougain,leaves,needles,cloud,twigs,bough,heather,falls'.split(','), DIRT = { canyon: ['sand', 1], atitlan: ['earth', 0.42], alps: ['slush', 0.6], fjord: ['heath', 0.4], city: ['asphalt', 0.12] };
+  const CARDS = 'tuft,sage,bush,agave,maize,bougain,leaves,needles,cloud,twigs,bough,heather,falls,frond,fern,banana'.split(','), DIRT = { canyon: ['sand', 1], atitlan: ['earth', 0.42], alps: ['slush', 0.6], fjord: ['heath', 0.4], city: ['asphalt', 0.12], isle: ['sand', 0.3] };
   // where it snows: snow on whatever faces the sky, except in tunnels (their surfaces are darkened by vertex colour)
   const SNOWY = { alps: true };
   // where it rains: puddles on the road that mirror the sky, moss on top of the rocks
@@ -81,7 +87,8 @@
       c: (name) => tex(name + (CARDS.includes(name) ? '' : '_c') + '.webp', hex(name), true),
       n: (name) => tex(name + '_n.webp', '#8080e6', false),
       dirt: DIRT[theme][0], dirty: DIRT[theme][1], snowy: !!SNOWY[theme], rainy: !!RAINY[theme],
-      wear: () => tex('wear.webp', hex('wear'), false),
+      turf: theme === 'isle' ? 'grass' : 'heath', // what grows on old wood and stone
+      wear: () => tex('wear.webp', hex('wear'), false), mask: (name) => tex(name + '.webp', hex(name), false),
       prop: (name) => { const p = new ADDONS.GLTFLoader().loadAsync(dir(name) + name + '.glb?v=' + V).then((g) => { let geo; g.scene.traverse((o) => { if (o.isMesh) geo = o.geometry; }); const uv = geo.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setY(i, 1 - uv.getY(i)); return geo; }); waiting.push(p.catch(() => {})); return p; },
     };
   }

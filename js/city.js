@@ -103,7 +103,7 @@
     const sky = new T.Mesh(new T.SphereGeometry(3000, 32, 16), skyMat); city.skyU = G.skyU = skyMat.uniforms;
     sky.frustumCulled = false; sky.renderOrder = -10;
     scene.add(sky);
-    const wild = !!G.TRACK.wild, fogK = (G.TRACK.fogK || 1) * (G.TRACK.theme === 'atitlan' && G.surfaces('atitlan', Q) ? 0.66 : G.TRACK.theme === 'alps' && G.surfaces('alps', Q) ? 0.8 : G.TRACK.theme === 'fjord' && G.surfaces('fjord', Q) ? 0.55 : 1); // open country: see further
+    const wild = !!G.TRACK.wild, fogK = (G.TRACK.fogK || 1) * (G.TRACK.theme === 'atitlan' && G.surfaces('atitlan', Q) ? 0.66 : G.TRACK.theme === 'alps' && G.surfaces('alps', Q) ? 0.8 : G.TRACK.theme === 'fjord' && G.surfaces('fjord', Q) ? 0.55 : G.TRACK.theme === 'isle' && G.surfaces('isle', Q) ? 0.6 : 1); // open country: see further
     scene.fog = new T.FogExp2(tod.fog, tod.fogDensity * fogK);
     scene.background = new T.Color(tod.fog);
 

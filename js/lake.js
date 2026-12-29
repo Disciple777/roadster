@@ -87,7 +87,7 @@
 
   // the lake. Its colour comes from the depth under it; it mirrors the sky and, on high and ultra, the hills and volcanoes,
   // found by walking along the mirrored ray over the height map (no second drawing of the scene)
-  G.pbrLake = function (S, { map, rect, sky, time, shallow = 'vec3(0.075, 0.17, 0.13)', deep = 'vec3(0.006, 0.042, 0.072)' }) {
+  G.pbrLake = function (S, { map, rect, sky, time, shallow = 'vec3(0.075, 0.17, 0.13)', deep = 'vec3(0.006, 0.042, 0.072)', mirror = '0.82' }) {
     const m = new T.MeshStandardMaterial({ color: 0xffffff, roughness: 0.16, metalness: 0, transparent: true, envMapIntensity: 0 });
     m.onBeforeCompile = (sh) => {
       Object.assign(sh.uniforms, { tLand: { value: map }, tV: { value: S.n('water') }, tW: { value: S.wear() }, uRect: { value: rect }, uT: time, uZen: sky.uZen, uHor: sky.uHor, uGlow: sky.uGlow, uSunD: sky.uSun });
@@ -111,7 +111,7 @@
         .replace('#include <normal_fragment_maps>', 'normal = normalize((viewMatrix * vec4(lakeN, 0.0)).xyz);')
         .replace('#include <emissivemap_fragment>', `{
           vec3 V = normalize(cameraPosition - vPwp), r = reflect(-V, lakeN); r.y = abs(r.y) + 0.004;
-          float f = 0.02 + 0.98 * pow(1.0 - max(dot(lakeN, V), 0.0), 5.0); f = min(f, 0.82);
+          float f = 0.02 + 0.98 * pow(1.0 - max(dot(lakeN, V), 0.0), 5.0); f = min(f, ${mirror});
           vec3 s = mix(uHor, uZen, smoothstep(-0.02, 0.45, r.y)); s = mix(s, uGlow, exp(-r.y * 14.0) * 0.6); s = mix(s, s * vec3(0.86, 0.95, 1.06), smoothstep(0.1, 0.6, r.y));
           ${S.far ? `float t = 14.0, was = 0.0; float jit = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))); t *= 1.0 + 0.1 * jit;
           for (int i = 0; i < 28; i++) { // longer and longer steps, then a closer look where the ray went into a hill

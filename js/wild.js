@@ -98,7 +98,7 @@
     // VOLCANO ISLAND: the cone stands inside the loop, nudged towards the high road so it looms over the caldera leap;
     // sea stacks stand off the coast
     const VX = (tr.minX + tr.maxX) / 2 + 80, VZ = (tr.minZ + tr.maxZ) / 2 + 120, VH = 470, VR = 820, CRATER = VH * 0.62;
-    W.volcano = { x: VX, z: VZ, y: CRATER };
+    W.volcano = { x: VX, z: VZ, y: CRATER }; const SPILL = isle ? [230, 1250, 1790, 2900, 3850, 4650].map((s) => { const p = tr.sample(s, {}); return Math.atan2(p.z - VZ, p.x - VX); }) : []; // each faces a stretch of the road
     const stacks = [];
     if (isle) for (let k = 0; k < 60 && stacks.length < 18; k++) {
       const bx = tr.minX - 600 + R() * (tr.maxX - tr.minX + 1200), bz = tr.minZ - 600 + R() * (tr.maxZ - tr.minZ + 1200);
@@ -119,6 +119,11 @@
           const dc = Math.hypot(x - VX, z - VZ);
           let cone = VH * Math.pow(Math.max(0, 1 - dc / VR), 1.6) + 22 * ridge(x / 240, z / 240) * (1 - sstep(VR * 0.3, VR, dc));
           if (dc < 140) cone += (CRATER - cone) * (1 - sstep(70, 140, dc));
+          if (surf) { // gullies down its sides, and gaps in the rim where the lava spills over
+            const an = Math.atan2(z - VZ, x - VX), tw = 1.6 * fbm(x / 170, z / 170, 3), q = dc / VR;
+            cone -= (30 * Math.pow(Math.abs(Math.sin(an * 8 + tw * 3)), 0.7) + 13 * Math.abs(Math.sin(an * 19 + tw * 5))) * sstep(0.2, 0.36, q) * (1 - sstep(0.6, 0.95, q)) * sstep(170, 290, d);
+            if (dc < 230) for (const a of SPILL) { const off = Math.abs(Math.atan2(Math.sin(an - a), Math.cos(an - a))) * dc; if (off < 52) cone += Math.min(0, CRATER + 2 - Math.max(0, dc - 80) * 0.12 - cone) * (1 - sstep(12, 52, off)) * (1 - sstep(200, 230, dc)); }
+          }
           h = Math.max(rh * (1 - sstep(30, 240, d)), cone * sstep(10, 140, d)) + 16 * fbm(x / 150, z / 150, 3) * sstep(15, 160, d);
         } else {
           // beach, then the sea floor; where the road runs high it's a cliff coast
@@ -215,6 +220,25 @@
     const slopeAt = (x, z) => Math.hypot(hAt(x + 3, z) - hAt(x - 3, z), hAt(x, z + 3) - hAt(x, z - 3)) / 6;
     const distAt = (x, z) => dist[G.clamp(Math.round((z - z0) / cell), 0, nz - 1) * nx + G.clamp(Math.round((x - x0) / cell), 0, nx - 1)];
     W.hAt = hAt;
+    // Volcano Island's streams of lava: each runs down the steepest way from a gap in the rim until it nears the road
+    let flows = null;
+    if (isle && surf) {
+      const lines = [], glowOnly = true; W.waterTime = { value: 0 };
+      SPILL.forEach((a, n) => {
+        let x = VX + Math.cos(a) * 215, z = VZ + Math.sin(a) * 215, y = hAt(x, z), dx = Math.cos(a), dz = Math.sin(a); const run = [[VX + dx * 60, VZ + dz * 60], [VX + dx * 140, VZ + dz * 140], [x, z]], most = 70 + 60 * G.wrap(n * 0.618 + 0.3, 1);
+        for (let i = 0; i < most; i++) {
+          const gx = hAt(x + 9, z) - hAt(x - 9, z), gz = hAt(x, z + 9) - hAt(x, z - 9), l = Math.hypot(gx, gz); if (l < 0.8) break;
+          dx = dx * 0.45 - (gx / l) * 0.55; dz = dz * 0.45 - (gz / l) * 0.55; const k = Math.hypot(dx, dz) || 1; dx /= k; dz /= k; // it keeps some of its way
+          x += dx * 7; z += dz * 7; const ny = hAt(x, z); if (distAt(x, z) < WO + 42 || ny < 4 || ny > y + 5) break; y = ny; run.push([x, z]);
+        }
+        const wide = (i) => (8 + 6 * vnoise(i * 0.21, n * 7 + 3)) * (1 - 0.55 * sstep(0.7, 1, i / run.length)), hot = (i) => 1 - 0.6 * (i / run.length);
+        for (let i = 1; i < run.length; i++) lines.push([...run[i - 1], ...run[i], wide(i - 1), wide(i), hot(i - 1), hot(i)]);
+      });
+      lines.push([VX, VZ, VX, VZ, 84, 84, 0.9, 0.9, glowOnly]);
+      for (const g of tr.gaps) if (g.lava && !g.inTunnel) { const c = tr.sample(g.s0 + g.len / 2, {}), at = (u) => [c.x + c.rx * u + c.tx * g.meander(u), c.z + c.rz * u + c.tz * g.meander(u)]; const wet = (u) => { const [x, z] = at(u), y = hAt(x, z); return y < g.floor + 3.4 && y > g.floor - 4; }; for (let u = -420; u < 420; u += 20) if (wet(u) && wet(u + 20)) lines.push([...at(u), ...at(u + 20), g.hw(u) * 0.75, g.hw(u + 20) * 0.75, 0.75, 0.75, glowOnly]); }
+      let a0 = 1e9, a1 = -1e9, b0 = 1e9, b1 = -1e9; for (const l of lines) { a0 = Math.min(a0, l[0], l[2]); a1 = Math.max(a1, l[0], l[2]); b0 = Math.min(b0, l[1], l[3]); b1 = Math.max(b1, l[1], l[3]); }
+      const box = new T.Vector4(a0 - 140, b0 - 140, a1 - a0 + 280, b1 - b0 + 280); flows = { map: G.lavaMap(lines, box, Q.level >= 4 ? 1024 : 768), box, vent: new T.Vector3(VX, CRATER, VZ), time: W.waterTime }; W.flows = lines.length;
+    }
 
     // mesh
     {
@@ -241,7 +265,7 @@
         return false;
       };
       for (let gz = 0; gz < nz - 1; gz++) for (let gx = 0; gx < nx - 1; gx++) {
-        const a = gz * nx + gx, b = a + 1, c = a + nx, d = c + 1;
+        const a = gz * nx + gx, b = a + 1, c = a + nx, d = c + 1; if (flows && Math.max(H[a], H[b], H[c], H[d]) < -10) continue; // the deep sea floor is never seen
         if (!pierces(a, c, b)) { idx[q++] = a; idx[q++] = c; idx[q++] = b; }
         if (!pierces(b, c, d)) { idx[q++] = b; idx[q++] = c; idx[q++] = d; }
       }
@@ -249,12 +273,12 @@
       g.setAttribute('position', new T.BufferAttribute(pos, 3));
       g.setIndex(new T.BufferAttribute(idx.subarray(0, q), 1));
       g.computeVertexNormals();
-      const ground = new T.Mesh(g, (W.landMat = surf ? (atit ? G.pbrHighland(surf) : alps ? G.pbrAlpine(surf) : fjord ? G.pbrFjord(surf) : G.pbrLand(surf)) : landMaterial(theme)));
+      const ground = new T.Mesh(g, (W.landMat = surf ? (atit ? G.pbrHighland(surf) : alps ? G.pbrAlpine(surf) : fjord ? G.pbrFjord(surf) : isle ? G.pbrIsland(surf, flows) : G.pbrLand(surf)) : landMaterial(theme)));
       ground.receiveShadow = Q.shadows; ground.frustumCulled = false;
       scene.add(ground);
     }
-    if ((atit || fjord) && surf) {
-      const time = { value: 0 }, look = fjord ? { shallow: 'vec3(0.05, 0.105, 0.085)', deep: 'vec3(0.008, 0.03, 0.038)' } : {}, land = fjord ? { tints: [[0.075, 0.15, 0.62], [0.085, 0.15, 0.66], [0.035, 0.145, 0.7]], tops: [250, 340] } : {}, rect = new T.Vector4(x0 - cell / 2, z0 - cell / 2, nx * cell, nz * cell);
+    if (sea && surf) {
+      const time = W.waterTime || { value: 0 }, look = isle ? { shallow: 'vec3(0.05, 0.27, 0.25)', deep: 'vec3(0.004, 0.06, 0.1)', mirror: '0.6' } : fjord ? { shallow: 'vec3(0.05, 0.105, 0.085)', deep: 'vec3(0.008, 0.03, 0.038)' } : {}, land = isle ? { tints: [[0.06, 0.06, 0.05], [0.11, 0.055, 0.042], [0.035, 0.055, 0.04]], tops: [112, 150] } : fjord ? { tints: [[0.075, 0.15, 0.62], [0.085, 0.15, 0.66], [0.035, 0.145, 0.7]], tops: [250, 340] } : {}, rect = new T.Vector4(x0 - cell / 2, z0 - cell / 2, nx * cell, nz * cell);
       const lake = new T.Mesh(new T.PlaneGeometry(20000, 20000), G.pbrLake(surf, { map: G.landMap(H, nx, nz, cell, city.sunDir, land), rect, sky: city.skyU, time, ...look }));
       lake.rotation.x = -Math.PI / 2; lake.position.set((tr.minX + tr.maxX) / 2, -1.6, (tr.minZ + tr.maxZ) / 2); lake.renderOrder = 1; scene.add(lake);
       anim.push((dt) => { time.value += dt; }); W.waterTime = time;
@@ -316,12 +340,21 @@
     for (const t of tr.tunnels) {
       const i0 = idxOf(t.s0), i1 = i0 + Math.round((t.s1 - t.s0) / ds), h = t.h, side = t.side || 0;
       const g = new T.Group();
-      for (const sg of [-1, 1]) {
+      const tube = isle && surf; if (tube) {
+        // a lava tube: the same room, its walls and roof lumpy and hollowed outwards, never into the road
+        const cut = []; for (let k = 0; k <= 8; k++) cut.push([-WO - 0.05, (k / 8) * (h - 1.2), -1, 0.1]); for (let k = 1; k < 12; k++) { const l = (k / 12) * 2 - 1; cut.push([l * (WO + 0.05), h - 1.2 * Math.abs(l), l * 0.7, 1]); } for (let k = 8; k >= 0; k--) cut.push([WO + 0.05, (k / 8) * (h - 1.2), 1, 0.1]);
+        const pos = [], uv = [], high = [], idx = [], C = cut.length, rows = i1 - i0 + 1; let arc = 0; const along = cut.map((c, k) => (k ? (arc += Math.hypot(c[0] - cut[k - 1][0], c[1] - cut[k - 1][1])) : 0));
+        for (let r = 0; r < rows; r++) { const i = (i0 + r) % N, rx = -tr.tz[i], rz = tr.tx[i], ease = Math.min(1, Math.min(r, rows - 1 - r) / 6);
+          cut.forEach(([l, y, nl, ny], k) => { const s = r * ds, out = ease * (0.15 + 1.5 * vnoise(s / 4.5 + 40, along[k] / 3.6) + 0.5 * vnoise(s / 1.9, along[k] / 1.6 + 9)) * (y < 0.01 ? 0.3 : 1), a = l + nl * out; pos.push(tr.px[i] + rx * a, tr.py[i] + y + ny * out - (y < 0.01 ? 0.3 : 0), tr.pz[i] + rz * a); uv.push(along[k], s); high.push(y / h); if (r && k) { const q = r * C + k; idx.push(q, q - 1, q - C, q - 1, q - C - 1, q - C); } }); }
+        const tg = new T.BufferGeometry(); tg.setAttribute('position', new T.Float32BufferAttribute(pos, 3)); tg.setAttribute('uv', new T.Float32BufferAttribute(uv, 2)); tg.setAttribute('high', new T.Float32BufferAttribute(high, 1)); tg.setIndex(idx); tg.computeVertexNormals();
+        const m = new T.Mesh(tg, G.pbrTube(surf, W.waterTime)); m.castShadow = Q.shadows; m.receiveShadow = true; g.add(m);
+      }
+      for (const sg of tube ? [] : [-1, 1]) {
         if (sg === side) continue; // the gallery's open side
         g.add(new T.Mesh(strip(i0, i1, sg * (WO + 0.05), 0, sg * (WO + 0.05), h - 1.2, 6), wallMat));
         g.add(new T.Mesh(strip(i0, i1, sg * (WO - 0.6), h - 1.9, sg * (WO - 0.6), h - 1.6, 3.2), tubeLight)); // light line
       }
-      const ceil = [new T.Mesh(strip(i0, i1, -WO - 0.05, h - 1.2, 0, h, 8), ceilMat), new T.Mesh(strip(i0, i1, 0, h, WO + 0.05, h - 1.2, 8), ceilMat)];
+      const ceil = tube ? [] : [new T.Mesh(strip(i0, i1, -WO - 0.05, h - 1.2, 0, h, 8), ceilMat), new T.Mesh(strip(i0, i1, 0, h, WO + 0.05, h - 1.2, 8), ceilMat)];
       for (const m of ceil) { m.castShadow = Q.shadows; m.receiveShadow = true; g.add(m); }
       for (let i = i0 + 3; i < i1 - 2; i += 6) pools.push(i % N);
       if (side) {
@@ -426,7 +459,7 @@
           }
           cg.computeVertexNormals();
         }
-        const cliff = new T.Mesh(cg, g.inTunnel ? dark : rockMat);
+        const cliff = new T.Mesh(cg, g.inTunnel && !flows ? dark : rockMat);
         cliff.position.set(p.x, y - depth / 2, p.z);
         cliff.rotation.y = yawOf(p) + (face > 0 ? Math.PI : 0);
         scene.add(cliff);
@@ -441,8 +474,8 @@
         // the shaft: side walls down to the bottom, a glow from below
         const i0 = idxOf(g.s0), i1 = idxOf(g.s1);
         const rel = g.floor - tr.heightAt(g.s0);
-        for (const sg of [-1, 1]) scene.add(new T.Mesh(strip(i0, i1, sg * WO, 0, sg * WO, rel, 6), dark));
-        const glow = new T.Mesh(strip(i0, i1, -WO, rel + 0.5, WO, rel + 0.5, 6), new T.MeshBasicMaterial({ color: fjord ? new T.Color(0.2, 0.9, 1.8) : new T.Color(1.6, 0.25, 0.05), toneMapped: false }));
+        for (const sg of [-1, 1]) scene.add(new T.Mesh(strip(i0, i1, sg * WO, 0, sg * WO, rel, 6), flows ? rockMat : dark));
+        const glow = new T.Mesh(strip(i0, i1, -WO, rel + 0.5, WO, rel + 0.5, 6), flows ? G.pbrLava(surf, { time: W.waterTime, dir: new T.Vector2(tr.tx[i0 % N], tr.tz[i0 % N]), hot: 0.75, size: 9 }) : new T.MeshBasicMaterial({ color: fjord ? new T.Color(0.2, 0.9, 1.8) : new T.Color(1.6, 0.25, 0.05), toneMapped: false }));
         scene.add(glow);
       }
       if (g.broken) buildBrokenBridge(g);
@@ -559,10 +592,13 @@
       }
       for (let k = 0; k < S; k++) if (ok[k] || ok[k + 1]) { const q = k * 2; idx.push(q, q + 2, q + 1, q + 1, q + 2, q + 3); }
       const geo = new T.BufferGeometry(); geo.setAttribute('position', new T.Float32BufferAttribute(pos, 3)); geo.setAttribute('uv', new T.Float32BufferAttribute(uv, 2)); geo.setIndex(idx);
-      scene.add(new T.Mesh(geo, W.lavaMat || (W.lavaMat = lavaMaterial())));
+      if (flows) {
+        geo.setAttribute('side', new T.Float32BufferAttribute(Float32Array.from({ length: S * 2 + 2 }, (_, k) => (k & 1 ? 1 : -1)), 1)); scene.add(new T.Mesh(geo, G.pbrLava(surf, { time: W.waterTime, dir: new T.Vector2(c.rx, c.rz), hot: 0.57, size: 13, bright: 0.8 })));
+        for (const u of [-46, 30, 74]) { const s = G.lavaSparks(Q.level >= 4 ? 70 : 30, { up: 9, wide: 7, time: W.waterTime, size: 0.5, seed: 9 + u }), a = g.meander(u); s.position.set(c.x + c.rx * u + c.tx * a, y, c.z + c.rz * u + c.tz * a); scene.add(s); }
+      } else scene.add(new T.Mesh(geo, W.lavaMat || (W.lavaMat = lavaMaterial())));
       // the heat haze: a soft glow hanging over the river
-      const glow = new T.Sprite(new T.SpriteMaterial({ map: G.softSprite(), color: new T.Color(1, 0.35, 0.08), blending: T.AdditiveBlending, transparent: true, depthWrite: false, opacity: 0.7 }));
-      glow.position.set(c.x, y + 6, c.z); glow.scale.set(g.len * 2.2, 26, 1); scene.add(glow);
+      const glow = new T.Sprite(new T.SpriteMaterial({ map: G.softSprite(), color: new T.Color(1, 0.35, 0.08), blending: T.AdditiveBlending, transparent: true, depthWrite: false, opacity: flows ? 0.2 : 0.7 }));
+      glow.position.set(c.x, y + (flows ? 14 : 6), c.z); glow.scale.set(g.len * 2.2, 26, 1); scene.add(glow);
     }
 
     // ================= spans over the road =================
@@ -654,7 +690,7 @@
         anim.push(() => { for (const [c, cg] of cabs) { cg.position.set(c.x, c.y0, c.z); cg.rotation.y = yawOf(sp); } });
       } else if (sp.kind === 'rope') {
         // a sagging plank bridge strung across the gorge, a few planks gone, rope handrails, timber posts on each rim
-        const wood = new T.MeshStandardMaterial({ color: 0x6b4a2c, roughness: 0.95 }), rope = new T.MeshStandardMaterial({ color: 0xb89a66, roughness: 1 });
+        const wood = flows ? G.pbrFace(surf, 'boards', { size: 1.2, tint: 0x8a6a48, moss: 0.3 }) : new T.MeshStandardMaterial({ color: 0x6b4a2c, roughness: 0.95 }), rope = new T.MeshStandardMaterial({ color: 0xb89a66, roughness: 1 });
         const U = 32, yAt = (u) => sp.y0 + 0.6 + 3 * (u / U) * (u / U), planks = [];
         for (let u = -U + 0.6; u < U; u += 0.9) if (R() > 0.12) planks.push(u);
         const pm = new T.InstancedMesh(new T.BoxGeometry(0.7, 0.18, 2.6), wood, planks.length);
@@ -671,21 +707,22 @@
       } else if (sp.kind === 'geyser') {
         // two lava fountains out of the caldera, taking turns: bubbles and a glow first, then a column you must not touch
         const gp = tr.gapAt(sp.s), ly = gp ? gp.floor + 2.4 : sp.base - 40;
-        const colMat = new T.MeshBasicMaterial({ map: (W.lavaMat || (W.lavaMat = lavaMaterial())).map, color: new T.Color(3, 1.2, 0.35), toneMapped: false });
+        const colMat = flows ? G.pbrFountain(surf, W.waterTime) : new T.MeshBasicMaterial({ map: (W.lavaMat || (W.lavaMat = lavaMaterial())).map, color: new T.Color(3, 1.2, 0.35), toneMapped: false });
         const cols = sp.cols.map((c) => {
           const col = new T.Mesh(new T.CylinderGeometry(2.0, 2.8, 1, 12, 1, true).translate(0, 0.5, 0), colMat); col.position.set(c.lat, ly, 0); g.add(col);
           const crown = new T.Mesh(new T.SphereGeometry(3.2, 10, 6), colMat); g.add(crown);
           const glow = new T.Sprite(new T.SpriteMaterial({ map: G.softSprite(), color: new T.Color(1, 0.4, 0.1), blending: T.AdditiveBlending, transparent: true, depthWrite: false }));
-          glow.scale.set(16, 16, 1); g.add(glow);
+          glow.scale.set(16, 16, 1); if (flows) { glow.scale.set(15, 22, 1); glow.material.color.setRGB(0.5, 0.12, 0.02); } g.add(glow);
           const ring = new T.Mesh(new T.RingGeometry(1.4, 3.4, 20), new T.MeshBasicMaterial({ color: new T.Color(4, 1.4, 0.3), toneMapped: false, transparent: true, side: T.DoubleSide, depthWrite: false }));
           ring.rotation.x = -Math.PI / 2; ring.position.set(c.lat, ly + 0.2, 0); g.add(ring);
-          return { c, col, crown, glow, ring };
+          const drops = flows && G.lavaSparks(Q.level >= 4 ? 160 : 60, { up: 24, wide: 11, time: W.waterTime, size: 0.8, seed: 40 + c.lat }); if (drops) { drops.position.set(c.lat, ly, 0); g.add(drops); }
+          return { c, col, crown, glow, ring, drops };
         });
         anim.push((dt, t) => {
           for (const o of cols) {
             const c = o.c, on = c.h > 0.01, top = c.y1;
-            o.col.visible = o.crown.visible = on;
-            if (on) { o.col.scale.y = Math.max(0.1, top - ly); o.crown.position.set(c.lat, top, 0); o.crown.scale.set(1 + 0.15 * Math.sin(t * 20), 0.55, 1 + 0.15 * Math.cos(t * 17)); }
+            o.col.visible = o.crown.visible = on; if (o.drops) o.drops.visible = on;
+            if (on) { o.col.scale.y = Math.max(0.1, top - ly); o.crown.position.set(c.lat, top, 0); o.crown.scale.set(1 + 0.15 * Math.sin(t * 20), 0.55, 1 + 0.15 * Math.cos(t * 17)); if (flows) o.crown.visible = false; }
             o.glow.position.set(c.lat, on ? top : ly + 3, 0);
             o.glow.material.opacity = on ? 1 : c.warn * (0.6 + 0.4 * Math.sin(t * 30));
             o.ring.material.opacity = c.warn ? 0.4 + 0.6 * c.warn : on ? 0.8 : 0;
@@ -834,7 +871,7 @@
         }
       } else if (sp.kind === 'ship') {
         // an old galleon wedged across the gorge, keel up high: you fly underneath it
-        const wood = new T.MeshStandardMaterial({ color: 0x4a3322, roughness: 0.95 }), dk = new T.MeshStandardMaterial({ color: 0x2a1d14, roughness: 1 });
+        const wood = flows ? G.pbrFace(surf, 'boards', { size: 2.6, tint: 0x54422f, moss: 0.7, across: true }) : new T.MeshStandardMaterial({ color: 0x4a3322, roughness: 0.95 }), dk = new T.MeshStandardMaterial({ color: 0x2a1d14, roughness: 1 });
         const L = 38, Bm = 10, Hh = 7, shp = new T.Shape();
         // the hull's side profile in local X (along the ship) / Y: a flat keel, the bow and stern swept up
         shp.moveTo(-L / 2 + 6, 0); shp.lineTo(L / 2 - 7, 0); shp.quadraticCurveTo(L / 2 - 1, 0.5, L / 2 + 2, Hh + 2.5);
@@ -856,6 +893,16 @@
           sg.computeVertexNormals();
           const sl = new T.Mesh(sg, sail); sl.rotation.y = Math.PI / 2; sl.position.y = hgt * 0.62; m.add(sl);
         });
+        if (flows) { // gun ports, wales, the rail, the bowsprit, windows in the stern
+          const bits = [], pt = (x, y, z, w, h, d, r = 0, m = dk) => { const b = new T.Mesh(new T.BoxGeometry(w, h, d), m); b.position.set(x, sp.y0 + y, z); b.rotation.z = r; g.add(b); bits.push(b); };
+          for (const z of [-1, 1]) {
+            for (let k = 0; k < 8; k++) if (k !== 3) { pt(-12 + k * 3.3, Hh * 0.5, z * (Bm / 2 + 0.06), 1.15, 1.05, 0.25); pt(-12 + k * 3.3, Hh * 0.5 + 0.85, z * (Bm / 2 + 0.4), 1.25, 0.12, 0.9, 0, wood); }
+            for (const y of [0.28, 0.86]) pt(0, Hh * y, z * (Bm / 2 + 0.08), L - 9 + y * 4, 0.28, 0.35);
+            for (let k = 0; k < 15; k++) if (k % 7 !== 4) pt(-14 + k * 2, Hh + 1.75, z * (Bm / 2 - 0.4), 0.2, 1.5, 0.2, (k * 37 % 5 - 2) * 0.05, wood); pt(-4, Hh + 2.45, z * (Bm / 2 - 0.4), 20, 0.18, 0.28, 0.01, wood);
+            for (const u of [-1, 1]) pt(-L / 2 - 1.15, Hh + 1.2 + u * 0.95, z * 1.7, 0.2, 1.2, 1.5);
+          }
+          const bow = new T.Mesh(new T.CylinderGeometry(0.16, 0.36, 11, 7).translate(0, 5.5, 0), wood); bow.position.set(L / 2, sp.y0 + Hh + 1.2, 0); bow.rotation.z = -1.15; g.add(bow);
+        }
         // hawsers down to the rims holding it
         for (const sg of [-1, 1]) {
           const ax = sg * (L / 2 - 2), ay = sp.y0 + Hh, bx = sg * (L / 2 + 10), by = groundAt(bx);
@@ -907,17 +954,20 @@
     };
     const dens = Q.cityDensity;
     // the sculpted and textured version of a rock or plant takes over from the simple one when its files are in
-    const sculpted = (name, list, f, old = []) => {
+    const sculpted = (name, list, f, old = [], split = false) => { // split: in four parts, so the ones out of sight are skipped
       if (!surf || !(surf.detail || name.startsWith('hoodoo')) || !list.length) return; // low quality: only the towers beside the road
-      const mat = G.pbrProp(surf, name);
-      surf.prop(name).then((geo) => {
+      const mat = G.pbrProp(surf, name); if (isle) mat.color.setRGB(0.36, 0.33, 0.32); // black basalt
+      const mx = (tr.minX + tr.maxX) / 2, mz = (tr.minZ + tr.maxZ) / 2, parts = split ? [0, 1, 2, 3].map((q) => list.filter((c) => (c[0] > mx) + 2 * (c[2] > mz) === q)).filter((p) => p.length) : [list];
+      surf.prop(name).then((geo) => { for (const list of parts) {
         const m = instance(geo, mat, list, f), tc = new T.Color();
         list.forEach((c, k) => m.setColorAt(k, tc.setRGB((name === 'saguaro' ? 1.05 : 0.86) + 0.26 * G.wrap(c[3] * 17, 1), 0.86 + 0.22 * G.wrap(c[3] * 17 + 0.1, 1), 0.86 + 0.22 * G.wrap(c[3] * 29, 1))));
+        if (split) { m.computeBoundingSphere(); m.frustumCulled = true; } }
         for (const o of old) scene.remove(o);
       }, () => {});
     };
     const offRoad = (d, pad) => d > WO + pad;
-    const notChasm = (x, z) => !tr.gaps.some((g) => { const c = tr.sample(g.s0 + g.len / 2, {}); return Math.hypot(x - c.x, z - c.z) < g.len + 40; });
+    // with realistic surfaces the island's plants grow right up to the edge of the chasms
+    const notChasm = (x, z) => flows ? !tr.gaps.some((g) => { if (g.inTunnel) return false; const c = tr.sample(g.s0 + g.len / 2, {}), a = (x - c.x) * c.tx + (z - c.z) * c.tz, u = (x - c.x) * c.rx + (z - c.z) * c.rz; return Math.abs(u) < 660 && Math.abs(a - g.meander(u)) < g.hw(u) + 7; }) : !tr.gaps.some((g) => { const c = tr.sample(g.s0 + g.len / 2, {}); return Math.hypot(x - c.x, z - c.z) < g.len + 40; });
     // Lake Atitlán and Alpine with realistic surfaces: trees, boulders, small plants. At the lake: pines and broad-leaved trees, boulders, maize fields, coffee, maguey, bougainvillea, grass
     function highland(trees, houses, rocks) {
       // planted in patches of land: the ones out of sight are skipped, far ones get the light shape, and small plants vanish
@@ -929,7 +979,7 @@
           m.computeBoundingSphere(); m.frustumCulled = true; m.castShadow = shadow && Q.shadows; if (gone < 1e9) m.layers.set(2); patches.push({ m, c: m.boundingSphere.center, r: m.boundingSphere.radius, geo, light, lightAt, gone });
         }
       };
-      let tick = 0; const sort = () => { if (tick++ % 6) return; const cam = game.camera.position; for (const p of patches) { const d = V3.copy(p.c).sub(cam).length() - p.r; p.m.visible = d < p.gone; if (p.light) p.m.geometry = d > p.lightAt ? p.light : p.geo; } };
+      let tick = 0; const sort = () => { if (tick++ % 6) return; const cam = game.camera.position; for (const p of patches) { const d = V3.copy(p.c).sub(cam).length() - p.r; p.m.visible = d < p.gone; if (isle && p.gone > 1e8) p.m.layers.set(d > 120 ? 2 : 0); if (p.light) p.m.geometry = d > p.lightAt ? p.light : p.geo; } };
       anim.push(sort);
       const r = G.rng(4711), hi = Q.level >= 4, tint = new T.Color(), clear = (x, z, pad) => !houses.some((c) => Math.abs(c[0] - x) < pad && Math.abs(c[2] - z) < pad);
       const tinted = (m, list, a, b) => { list.forEach((c, k) => { const h = G.wrap(c[3] * 3571, 1), g = G.wrap(c[3] * 911, 1); m.setColorAt(k, tint.setRGB(a + b * h, a + b * (0.5 * h + 0.5 * g), a + b * g)); }); return m; };
@@ -938,24 +988,35 @@
       for (let k = 0; k < want * 8 && all.length < want; k++) {
         let x, z; if (k % 3) { const p = tr.sample(r() * tr.length, {}), lat = (r() < 0.5 ? -1 : 1) * (WO + 7 + r() * r() * 330); x = p.x + p.rx * lat; z = p.z + p.rz * lat; } else { const c = all[Math.floor(r() * all.length)]; x = c[0] + (r() - 0.5) * 34; z = c[2] + (r() - 0.5) * 34; } // along the road, or next to another tree
         const y = hAt(x, z), d = distAt(x, z), big = vnoise(x / 95, z / 95);
-        if (d < WO + 6 || y < (alps ? -2 : 1.5) || y > (alps ? 270 : fjord ? 215 : 480) || slopeAt(x, z) > 0.85 || (k % 3 && big < 0.42) || !clear(x, z, 9) || !notChasm(x, z)) continue;
+        if (d < WO + 6 || y < (alps ? -2 : 1.5) || y > (alps ? 270 : fjord ? 215 : isle ? 118 : 480) || slopeAt(x, z) > 0.85 || (k % 3 && big < 0.42) || !clear(x, z, 9) || !notChasm(x, z)) continue;
         all.push([x, y, z, r()]);
       }
       if (alps || fjord) { // the fjord: birches low down and among the spruces
         const birch = fjord ? all.filter((c) => G.wrap(c[3] * 331, 1) < 0.5 - c[1] / 500) : [], set = new Set(birch); spruces(birch.length ? all.filter((c) => !set.has(c)) : all, plant); if (birch.length) birches(birch, plant);
       } else {
-      const bark = G.pbrWall(surf, { color: 0x54402f, roughness: 1 }, 0.9), kinds = hi ? [['pine', 3, 120], ['pine', 8, 104], ['oak', 5, 96], ['oak', 12, 84]] : [['pine', 3, 60], ['oak', 5, 54]], mats = { pine: G.pbrLeaves(surf, 'needles'), oak: G.pbrLeaves(surf, 'leaves') };
+      const bark = G.pbrWall(surf, { color: 0x54402f, roughness: 1 }, 0.9), kinds = isle ? (hi ? [['oak', 5, 78], ['oak', 12, 68]] : [['oak', 5, 54]]) : hi ? [['pine', 3, 120], ['pine', 8, 104], ['oak', 5, 96], ['oak', 12, 84]] : [['pine', 3, 60], ['oak', 5, 54]], mats = isle ? { oak: G.pbrLeaves(surf, 'leaves') } : { pine: G.pbrLeaves(surf, 'needles'), oak: G.pbrLeaves(surf, 'leaves') }; if (isle) mats.oak.color.setRGB(0.85, 1.15, 0.7);
       kinds.forEach(([kind, seed, cards], n) => {
         const geo = G.cardTree(kind, seed, cards), far = G.cardTree(kind, seed, kind === 'pine' ? 30 : 24, 1.75);
         const list = all.filter((c) => Math.floor(G.wrap(c[3] * 7919, 1) * kinds.length) === n);
-        const put = (c, m) => { const h = G.wrap(c[3] * 541, 1), k = 0.62 + h * 0.62; m.compose(ps.set(c[0], c[1] - 0.3, c[2]), qq.setFromAxisAngle(up, h * 40), sc.set(k * (0.9 + 0.25 * G.wrap(h * 7, 1)), k * (0.88 + 0.3 * G.wrap(h * 13, 1)), k)); };
+        const put = (c, m) => { const h = G.wrap(c[3] * 541, 1), k = isle ? 0.75 + h * h * 1.15 : 0.62 + h * 0.62; m.compose(ps.set(c[0], c[1] - 0.3, c[2]), qq.setFromAxisAngle(up, h * 40), sc.set(k * (0.9 + 0.25 * G.wrap(h * 7, 1)), k * (0.88 + 0.3 * G.wrap(h * 13, 1)), k)); };
         plant(geo.fol, mats[kind], list, put, 0.85, 0.45, { light: far.fol, shadow: true });
         plant(geo.trunk, bark, list, put, 0, 0, { light: far.trunk, gone: 380, shadow: true });
       });
       }
+      if (isle) {
+        const spread = (count) => { const out = []; for (let k = 0; k < count * 6 && out.length < count; k++) { const p = tr.sample(r() * tr.length, {}), lat = (r() < 0.5 ? -1 : 1) * (WO + 5 + r() * r() * 60), x = p.x + p.rx * lat, z = p.z + p.rz * lat, y = hAt(x, z); if (y > -0.7 && y < 45 && distAt(x, z) > WO + 4 && slopeAt(x, z) < 0.6 && notChasm(x, z) && clear(x, z, 6)) out.push([x, y, z, r()]); } return out; };
+        // coconut palms: thick along the beach, scattered higher up
+        const palms = placeScatter(Math.round((hi ? 2100 : 760) * dens), (x, z, d, y) => offRoad(d, 4) && d < 420 && y > -0.9 && y < 60 && slopeAt(x, z) < 0.5 && notChasm(x, z) && clear(x, z, 6)).concat(spread(Math.round((hi ? 640 : 220) * dens)));
+        const leaf = G.pbrLeaves(surf, 'frond'), bark = G.pbrPalmTrunk(surf); leaf.color.setRGB(1.25, 1.2, 1.1);
+        for (let n = 0; n < 2; n++) {
+          const geo = G.palmTree(5 + n * 9), far = G.palmTree(5 + n * 9, true), list = palms.filter((c) => Math.floor(G.wrap(c[3] * 7919, 1) * 2) === n);
+          const put = (c, m) => { const h = G.wrap(c[3] * 541, 1), k = 0.72 + h * 0.6; m.compose(ps.set(c[0], c[1] - 0.25, c[2]), qq.setFromAxisAngle(up, h * 40), sc.set(k, k * (0.8 + 0.45 * G.wrap(h * 13, 1)), k)); };
+          plant(geo.fol, leaf, list, put, 0.85, 0.4, { size: 400, light: far.fol, lightAt: 50, shadow: true }); plant(geo.trunk, bark, list, put, 0, 0, { size: 400, light: far.trunk, lightAt: 50, gone: 300, shadow: true });
+        }
+      }
       // boulders
       const put = (c, m) => { const k = (0.8 + c[3] * c[3] * 4) * 1.2; m.compose(ps.set(c[0], c[1] + k * 0.12, c[2]), qq.setFromEuler(eu.set((c[3] * 31 % 1 - 0.5) * 0.7, c[3] * 90, (c[3] * 57 % 1 - 0.5) * 0.7)), sc.set(k * 1.25, k * 0.95, k * 1.1)); };
-      if (surf.detail) for (let n = 0; n < 3; n++) sculpted('lava' + (n + 1), rocks.filter((c, k) => k % 3 === n), put); else instance(new T.DodecahedronGeometry(1, 1), rockMat, rocks, put);
+      if (surf.detail) for (let n = 0; n < 3; n++) sculpted('lava' + (n + 1), rocks.filter((c, k) => k % 3 === n), put, [], isle); else instance(new T.DodecahedronGeometry(1, 1), rockMat, rocks, put);
       // small plants
       const spots = (count, near, far, ok = () => true) => {
         const out = []; for (let k = 0; k < count * 4 && out.length < count; k++) {
@@ -965,7 +1026,7 @@
       };
       const plants = (name, list, w, h, a = 0.8, b = 0.4, cards = 3) => {
         if (!list.length) return; const mat = G.pbrLeaves(surf, name, false);
-        plant(G.plantCards(cards, w, h), mat, list, (c, mm) => { const k = 0.6 + c[3] * 0.8; mm.compose(ps.set(c[0], c[1] - 0.06, c[2]), qq.setFromAxisAngle(up, c[3] * 50), sc.set(k, k * (0.8 + 0.4 * G.wrap(c[3] * 13, 1)), k)); }, a, b, { size: hi ? 260 : 420, gone: h * (hi ? 230 : 110), shadow: Q.level >= 5 && h > 1.2 });
+        plant(G.plantCards(cards, w, h), mat, list, (c, mm) => { const k = 0.6 + c[3] * 0.8; mm.compose(ps.set(c[0], c[1] - 0.06, c[2]), qq.setFromAxisAngle(up, c[3] * 50), sc.set(k, k * (0.8 + 0.4 * G.wrap(c[3] * 13, 1)), k)); }, a, b, { size: hi ? (isle ? 400 : 260) : 420, gone: h * (hi ? 230 : 110), shadow: Q.level >= 5 && h > 1.2 });
       };
       const few = dens * (hi ? 1 : 0.4);
       if (alps) { // what still stands above the snow
@@ -977,6 +1038,17 @@
         plants('tuft', spots(Math.round(6200 * few), 1.4, 60), 0.95, 0.58, 0.85, 0.5);
         plants('heather', spots(Math.round(3600 * few), 1.6, 90, (x, z) => vnoise(x / 28, z / 28) > 0.5), 0.95, 0.6, 0.8, 0.4);
         plants('bush', spots(Math.round(1300 * few), 3, 130, (x, z) => vnoise(x / 40, z / 40) > 0.45), 1.9, 1.5, 0.8, 0.5);
+        return;
+      }
+      if (isle) {
+        const inland = (x, z) => hAt(x, z) > 2.6 && hAt(x, z) < 125;
+        plants('tuft', spots(Math.round(5200 * few), 1.4, 60, inland), 1.0, 0.66, 0.8, 0.5);
+        plants('fern', spots(Math.round(4200 * few), 2, 110, (x, z) => inland(x, z) && vnoise(x / 34, z / 34) > 0.36), 1.9, 1.35, 0.8, 0.45);
+        plants('banana', spots(Math.round(1500 * few), 3, 120, (x, z) => inland(x, z) && vnoise(x / 46, z / 46) > 0.42), 3.2, 2.9, 0.8, 0.45);
+        plants('bush', spots(Math.round(1500 * few), 3, 130, inland), 2.4, 2.0);
+        plants('tuft', spots(Math.round(900 * few), 2, 60, (x, z) => hAt(x, z) < 2.6), 0.9, 0.7, 1.1, 0.4); // beach grass
+        const yard = []; for (const c of houses) for (let k = 0; k < 4; k++) { const a = r() * 6.283, x = c[0] + Math.cos(a) * 6.6, z = c[2] + Math.sin(a) * 6.6; if (distAt(x, z) > WO + 3 && hAt(x, z) > 0.4) yard.push([x, hAt(x, z), z, r()]); }
+        plants('bougain', yard.filter((c, k) => k & 1), 2.6, 2.1, 0.85, 0.3); plants('banana', yard.filter((c, k) => !(k & 1)), 3.0, 2.8, 0.85, 0.4);
         return;
       }
       plants('tuft', spots(Math.round(7000 * few), 1.4, 60), 1.0, 0.62, 0.85, 0.5);
@@ -994,6 +1066,67 @@
         }
       }
       plants('maize', maize, 1.7, 2.2, 0.8, 0.45, 2);
+    }
+
+
+    // Volcano Island with realistic surfaces: palms, jungle, huts on stilts, boats, and the crater with its lake of lava and smoke
+    function island() {
+      const V = W.volcano, time = W.waterTime, hi = Q.level >= 4, q2 = new T.Quaternion(), o = new T.Vector3(), ax = new T.Vector3(1, 0, 0);
+      const trees = placeScatter(Math.round(1400 * dens), (x, z, d, y) => offRoad(d, 5) && d < 650 && y > 3 && y < 118 && slopeAt(x, z) < 0.8 && notChasm(x, z));
+      const rocks = placeScatter(Math.round(300 * dens), (x, z, d, y) => offRoad(d, 3) && d < 600 && y > -3 && notChasm(x, z));
+      const huts = [];
+      for (let k = 0; k < 900 && huts.length < Math.round(46 * dens); k++) {
+        const s = G.wrap(-400 + R() * 900, tr.length), sg = R() < 0.5 ? -1 : 1, lat = sg * (WO + 10 + R() * 60), p = tr.sample(s, {}), x = p.x + p.rx * lat, z = p.z + p.rz * lat;
+        if (distAt(x, z) < WO + 9 || slopeAt(x, z) > 0.3 || hAt(x, z) < -3.4 || !notChasm(x, z) || huts.some((c) => Math.hypot(c[0] - x, c[2] - z) < 15)) continue;
+        huts.push([x, Math.max(hAt(x, z), -1.4), z, R(), yawOf(p) + (sg > 0 ? Math.PI / 2 : -Math.PI / 2) + (R() - 0.5) * 0.7]); // the door looks at the road
+      }
+      // ---- the huts: a deck on posts, cane walls, a deep thatched roof, a ladder. Local +z is the front
+      const L = { wall: [], wood: [], post: [], roof: [], dark: [], glow: [] };
+      const put = ([c, x, y, z, w, h, d, tilt = 0], m) => m.compose(o.set(x, y, z).applyAxisAngle(up, c[4]).add(ps.set(c[0], c[1], c[2])), qq.setFromAxisAngle(up, c[4]).multiply(q2.setFromAxisAngle(ax, tilt)), sc.set(w, h, d));
+      for (const c of huts) {
+        const w = 5.2 + c[3] * 1.8, d = 4.4 + G.wrap(c[3] * 7, 1) * 1.2, y0 = 1.9, h = 2.5, top = y0 + h;
+        L.wood.push([c, 0, y0 - 0.1, 0.9, w + 1, 0.2, d + 2.8]); L.wall.push([c, 0, y0 + h / 2, -0.2, w, h, d]);
+        L.roof.push([c, 0, top - 0.55, 0.5, w + 2.4, 3.1 + c[3], d + 3.4]);
+        for (const x of [-1, 0, 1]) for (const z of [-1, 0, 1]) L.post.push([c, x * w * 0.48, y0 - 2.3, z * d * 0.46 - 0.2, 0.22, 4.4, 0.22]);
+        for (const x of [-1, 1]) { L.post.push([c, x * (w / 2 + 0.3), y0 - 0.6, d / 2 + 2, 0.18, 5.6, 0.18], [c, x * (w / 2 + 0.05), y0 + h / 2, d / 2 - 0.15, 0.16, h, 0.16]);
+          L.wood.push([c, x * (w / 4 + 0.65), y0 + 0.85, d / 2 + 2, w / 2 - 0.9, 0.1, 0.1], [c, x * (w / 4 + 0.65), y0 + 0.45, d / 2 + 2, w / 2 - 0.9, 0.07, 0.07]); // the rail of the porch
+          const lit = G.wrap(c[3] * 53 + x * 3.1, 1) < 0.6 ? L.glow : L.dark, wx = x * w * 0.31; lit.push([c, wx, y0 + 1.45, d / 2 - 0.18, 0.9, 0.85, 0.08]);
+          for (const [a, b, ww, hh] of [[0, 0.47, 1.1, 0.1], [0, -0.47, 1.1, 0.1], [0.5, 0, 0.1, 0.95], [-0.5, 0, 0.1, 0.95], [0, 0, 0.06, 0.9]]) L.wood.push([c, wx + a, y0 + 1.45 + b, d / 2 - 0.14, ww, hh, 0.1]);
+          L.wood.push([c, x * 0.55, y0 - 1.1, d / 2 + 2.7, 0.12, 2.9, 0.14, -0.5]); }
+        L.dark.push([c, 0, y0 + 1, d / 2 - 0.17, 0.95, 2, 0.08]); for (let k = 0; k < 5; k++) L.wood.push([c, 0, y0 - 0.3 - k * 0.45, d / 2 + 2.3 + k * 0.245, 1.1, 0.08, 0.2]);
+      }
+      const box = new T.BoxGeometry(1, 1, 1), F = (name, k) => G.pbrFace(surf, name, k), add = (geo, mat, list, shade = true) => { if (!list.length) return null; const m = instance(geo, mat, list, put); m.computeBoundingSphere(); m.frustumCulled = true; if (!shade) m.castShadow = false; return m; };
+      if (huts.length) {
+        add(box, F('boards', { size: 1.1, tint: 0xa88458 }), L.wall); add(box, F('boards', { size: 1.6, tint: 0x7c6044, across: true }), L.wood); add(new T.CylinderGeometry(0.5, 0.6, 1, 7), G.pbrPalmTrunk(surf), L.post);
+        add(G.hipRoof(), F('thatch', { size: 3.4, moss: 0.35 }), L.roof); add(box, new T.MeshStandardMaterial({ color: 0x100c09, roughness: 0.8 }), L.dark, false); W.chaletWin = add(box, new T.MeshBasicMaterial({ color: new T.Color(1.6, 0.8, 0.28), toneMapped: false }), L.glow, false);
+      }
+      highland(trees, huts, rocks);
+      // ---- boats at anchor off the beach
+      const berths = [];
+      for (let k = 0; k < 24; k++) {
+        const p = tr.sample(G.wrap(-520 + k * 46, tr.length), {}), h = G.wrap(k * 0.618 + 0.13, 1), side = k & 1 ? 1 : -1; let lat = WO + 14; while (lat < 210 && hAt(p.x + p.rx * lat * side, p.z + p.rz * lat * side) > -3.1) lat += 3;
+        const x = p.x + p.rx * (lat + h * 26) * side, z = p.z + p.rz * (lat + h * 26) * side; if (lat < 210 && hAt(x, z) < -2.8 && distAt(x, z) > WO + 14) berths.push([x, z, yawOf(p) + (h - 0.5) * 2.6, h]);
+      }
+      const hullM = new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.62, side: T.DoubleSide }), eu2 = new T.Euler();
+      const fleet = [0xf0ece2, 0x2a8f9a, 0xd8a02c].map((hull, n) => [G.fishingBoat(hull), berths.filter((b, k) => k % 3 === n)]).filter((f) => f[1].length).map(([geo, list]) => [instance(geo, hullM, list, (b, m) => m.makeTranslation(b[0], -1.6, b[1])), list]);
+      anim.push((dt, t) => { for (const [m, list] of fleet) { list.forEach((b, k) => { const f = b[3] * 9; m4.compose(ps.set(b[0], -1.62 + 0.12 * Math.sin(t * 1.1 + f), b[1]), qq.setFromEuler(eu2.set(0.035 * Math.sin(t * 0.9 + f), b[2] + 0.05 * Math.sin(t * 0.23 + f), 0.06 * Math.sin(t * 1.3 + f * 2))), sc.set(1, 1, 1)); m.setMatrixAt(k, m4); }); m.instanceMatrix.needsUpdate = true; } });
+      // ---- the crater
+      const lake = new T.Mesh(new T.CircleGeometry(82, 48), G.pbrLava(surf, { time, dir: new T.Vector2(0.8, 0.6), hot: 0.62, size: 30, bright: 1.2 })); lake.rotation.x = -Math.PI / 2; lake.position.set(V.x, V.y + 4, V.z); scene.add(lake);
+      const cg = new T.Sprite(new T.SpriteMaterial({ map: G.softSprite(), color: new T.Color(1, 0.3, 0.06), blending: T.AdditiveBlending, transparent: true, depthWrite: false })); cg.position.set(V.x, V.y + 60, V.z); cg.scale.set(380, 190, 1); scene.add(cg);
+      const spit = G.lavaSparks(hi ? 260 : 90, { up: 130, wide: 75, time, size: 5, speed: 0.8 }); spit.position.set(V.x, V.y + 6, V.z); scene.add(spit);
+      // the column of ash: rolls up out of the crater and leans away with the wind, lit red from below
+      const cloud = Object.assign(surf.c('cloud'), { wrapS: T.ClampToEdgeWrapping, wrapT: T.ClampToEdgeWrapping }), smoke = new T.SpriteMaterial({ map: cloud, transparent: true, depthWrite: false }), puffs = [], n = hi ? 30 : 18;
+      for (let k = 0; k < n; k++) { const s = new T.Sprite(smoke.clone()); s.material.rotation = R() * 6.283; scene.add(s); puffs.push([s, k / n, R(), R()]); }
+      anim.push((dt, t) => {
+        cg.material.opacity = 0.7 + 0.2 * Math.sin(t * 1.7) + 0.1 * Math.sin(t * 4.3);
+        const hz = city.skyU.uHor.value, li = Math.max(hz.r, hz.g, hz.b);
+        for (const [s, ph, a, b] of puffs) {
+          const u = G.wrap(t / 70 + ph, 1), sz = 115 + 450 * Math.pow(u, 0.8), sway = 20 + 90 * u, red = Math.pow(1 - u, 7) * 0.55, k = (0.05 + 0.06 * a + 0.13 * u) * li;
+          s.position.set(V.x + 640 * Math.pow(u, 1.7) + Math.sin(a * 40 + u * 5) * sway, V.y + 40 + 620 * Math.pow(u, 0.8), V.z - 320 * Math.pow(u, 1.7) + Math.cos(b * 40 + u * 4) * sway);
+          s.scale.set(sz * 1.25, sz, 1); s.material.rotation += dt * (a - 0.5) * 0.12; s.material.color.setRGB(k * (0.7 + 0.3 * hz.r / li) + red, k * (0.7 + 0.3 * hz.g / li) + red * 0.22, k * (0.7 + 0.3 * hz.b / li) + red * 0.05);
+          s.material.opacity = 0.95 * Math.min(1, u * 9) * Math.pow(1 - u, 1.1);
+        }
+      });
     }
 
     // Alpine's spruces, in three shapes, plus small young ones
@@ -1138,7 +1271,7 @@
       W.chaletWin = instance(box, new T.MeshBasicMaterial({ color: new T.Color(1.5, 0.85, 0.34), toneMapped: false }), glow, put); W.chaletWin.castShadow = false;
     }
 
-    if (isle) {
+    if (isle && surf) island(); else if (isle) {
       // palms: a bent trunk and a crown of drooping fronds (alpha-cut leaflets)
       const frondTex = G.canvasTexture(128, 256, (ctx, Wd, Ht) => {
         ctx.clearRect(0, 0, Wd, Ht); const r = G.rng(31);

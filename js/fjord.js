@@ -82,15 +82,15 @@
   });
 
   // boards, slates or masonry laid along each face of a building, whichever way it stands: upright boards stay upright
-  G.pbrFace = (S, name, { size = 2, tint = 0xffffff, moss = 0 } = {}) => G.pbrInject(new T.MeshStandardMaterial({ color: tint, roughness: 1, metalness: 0 }), S, {
-    world: true, values: { pSize: size, pMoss: moss }, uniforms: { tB: S.c(name), tBN: S.n(name), tHC: S.c('heath'), tW: S.wear() },
+  G.pbrFace = (S, name, { size = 2, tint = 0xffffff, moss = 0, across = false } = {}) => G.pbrInject(new T.MeshStandardMaterial({ color: tint, roughness: 1, metalness: 0 }), S, {
+    world: true, values: { pSize: size, pMoss: moss }, uniforms: { tB: S.c(name), tBN: S.n(name), tHC: S.c(S.turf), tW: S.wear() },
     surface: `
       float fl = length(wn.xz); vec2 sd = fl > 0.02 ? vec2(-wn.z, wn.x) / fl : vec2(1.0, 0.0); vec3 dn = fl > 0.02 ? vec3(-wn.x * wn.y, fl * fl, -wn.z * wn.y) / fl : vec3(0.0, 0.0, 1.0);
-      vec2 q = vec2(dot(wp.xz, sd), fl > 0.02 ? wp.y / max(fl, 0.02) : wp.z) / pSize; vec3 w = texture2D(tW, (wp.xz + wp.y) / 13.0).rgb;
+      vec2 q = vec2(dot(wp.xz, sd), fl > 0.02 ? wp.y / max(fl, 0.02) : wp.z) / pSize;${across ? ' q = q.yx;' : ''} vec3 w = texture2D(tW, (wp.xz + wp.y) / 13.0).rgb;
       col *= texture2D(tB, q).rgb * (0.8 + 0.4 * w.g);
       float grow = pMoss * smoothstep(0.42, 0.72, w.b * 0.6 + w.g * 0.4 + wn.y * 0.2); col = mix(col, texture2D(tHC, wp.xz / 3.0).rgb * 1.1, grow);
       #ifdef P_DETAIL
-        vec3 n = pUnpack(texture2D(tBN, q)); pN = (vec3(sd.x, 0.0, sd.y) * n.x + dn * n.y) * (1.0 - 0.5 * grow); pRough = mix(n.z, 1.0, grow);
+        vec3 n = pUnpack(texture2D(tBN, q));${across ? ' n.xy = n.yx;' : ''} pN = (vec3(sd.x, 0.0, sd.y) * n.x + dn * n.y) * (1.0 - 0.5 * grow); pRough = mix(n.z, 1.0, grow);
       #endif`,
   });
 
